@@ -1,15 +1,30 @@
-// Cinematic Engine: the reusable scene engine (modid cinematicengine, package com.groid.cine). Depends on Forge alone; any mod films with it.
+// Cinematic Engine: the scene engine (modid cinematicengine, package com.groid.cine). Its own mod and repository; any mod or datapack films with it.
+// It needs Forge alone. Papon and Groid World take its jar from their libs/: `./gradlew install` builds it and puts it there.
 plugins {
     id 'eclipse'
     id 'idea'
-    id 'net.minecraftforge.gradle'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
 }
 
-version = engine_version
-group = engine_group_id
-base { archivesName = engine_mod_id }
+version = mod_version
+group = mod_group_id
+base { archivesName = mod_id }
 
-apply from: rootProject.file('gradle/forge-common.gradle')
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'GeckoLib'
+        url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+        content { includeGroupByRegex('software\\.bernie.*'); includeGroup('com.eliotlash.mclib') }
+    }
+    maven {
+        name = 'KosmX'
+        url = 'https://maven.kosmx.dev/'
+        content { includeGroup('dev.kosmx.player-anim') }
+    }
+}
 
 minecraft {
     mappings channel: mapping_channel, version: mapping_version
@@ -17,66 +32,64 @@ minecraft {
 
     runs {
         configureEach {
-            // the engine alone, no Groid World, in its own run folder: ./gradlew runEngineClient (named apart, so ./gradlew runClient is Groid World's)
             workingDirectory project.file('run')
             property 'forge.logging.markers', ''
             property 'forge.logging.console.level', 'info'
             args '-mixin.config=cinematicengine.mixins.json'
-            mods { "${engine_mod_id}" { source sourceSets.main } }
+            mods { "${mod_id}" { source sourceSets.main } }
         }
         client {
-            taskName 'runEngineClient'
-            // ./gradlew runEngineClient -Pcinebench: measures the engine in a flat world and quits (client/dev/CineBench, [bench] in the log)
+            // ./gradlew runClient -Pcinebench: measures the engine in a flat world and quits (client/dev/CineBench, [bench] in the log)
             if (project.hasProperty('cinebench')) property 'cine.bench', project.property('cinebench').toString()
         }
-        server {
-            taskName 'runEngineServer'
-            args '--nogui'
-        }
+        server { args '--nogui' }
     }
+}
+
+configurations {
+    // GeckoLib's MoLang values (mclib) ride nested in its jar
+    geckoJar { transitive = false }
 }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
-    // a player actor's weapon swings (fx/ActorSwing; used only when Player Animator is installed)
-    compileOnly fg.deobf("local:player-animation-lib-forge:${playeranim_version}")
-    // GeckoLib, for the simulator's actors (sim/geo/GeoSim: GeckoLib's own animation code run with no game) and the clip driver
-    // (perform/ClipDriver): used only by mods that have it; its MoLang values (mclib) ride nested in its jar
-    compileOnly fg.deobf("local:geckolib:${geckolib_version}")
-    def geckoJar = rootProject.file("libs/geckolib-${geckolib_version}.jar")
-    if (geckoJar.exists()) compileOnly files(zipTree(geckoJar).matching { include 'META-INF/jarjar/mclib-*.jar' }.files)
+    compileOnly fg.deobf("dev.kosmx.player-anim:player-animation-lib-forge:${playeranim_version}")
+    compileOnly fg.deobf("software.bernie.geckolib:geckolib-forge-1.20.1:${geckolib_version}")
+    geckoJar "software.bernie.geckolib:geckolib-forge-1.20.1:${geckolib_version}"
+    compileOnly files({ zipTree(configurations.geckoJar.singleFile).matching { include 'META-INF/jarjar/mclib-*.jar' }.files })
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
 }
 
-tasks.named('processResources', ProcessResources).configure {
-    var replaceProperties = [
-            minecraft_version_range: minecraft_version_range,
-            forge_version_range    : forge_version_range,
-            loader_version_range   : loader_version_range,
-            engine_mod_id          : engine_mod_id,
-            engine_mod_name        : engine_mod_name,
-            engine_version         : engine_version,
-            mod_authors            : mod_authors,
-            engine_description     : engine_description,
-    ]
-    inputs.properties replaceProperties
-    filesMatching(['META-INF/mods.toml']) {
-        expand replaceProperties + [project: project]
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// The project lives in a synced folder whose client drops numbered conflict copies ("cine 2") into build/: a namespace with a space crashes the game
+def dropConflictCopies = {
+    def copy = ~/.* \d+(\.[^ ]*)?/
+    def sweep
+    sweep = { File dir ->
+        dir.listFiles()?.each { f ->
+            if (f.name ==~ copy) f.isDirectory() ? f.deleteDir() : f.delete()
+            else if (f.isDirectory()) sweep(f)
+        }
     }
+    ['classes', 'resources', 'libs'].each { sub -> def d = file("${buildDir}/${sub}"); if (d.isDirectory()) sweep(d) }
+}
+tasks.named('processResources').configure { doLast(dropConflictCopies) }
+tasks.named('classes').configure { doLast(dropConflictCopies) }
+
+tasks.named('processResources', ProcessResources).configure {
+    var values = [minecraft_version_range: minecraft_version_range, forge_version_range: forge_version_range, loader_version_range: loader_version_range,
+                  mod_id: mod_id, mod_name: mod_name, mod_version: mod_version, mod_authors: mod_authors, mod_description: mod_description]
+    inputs.properties values
+    filesMatching(['META-INF/mods.toml']) { expand values + [project: project] }
 }
 
 tasks.named('jar', Jar).configure {
     manifest {
-        attributes([
-                'Specification-Title'   : engine_mod_id,
-                'Specification-Vendor'  : mod_authors,
-                'Specification-Version' : '1',
-                'Implementation-Title'  : project.name,
-                'Implementation-Version': project.jar.archiveVersion,
-                'Implementation-Vendor' : mod_authors,
-                'MixinConfigs'          : 'cinematicengine.mixins.json',
-        ])
+        attributes(['Specification-Title': mod_id, 'Specification-Vendor': mod_authors, 'Specification-Version': '1',
+                    'Implementation-Title': project.name, 'Implementation-Version': project.jar.archiveVersion, 'Implementation-Vendor': mod_authors,
+                    'MixinConfigs': 'cinematicengine.mixins.json'])
     }
     finalizedBy 'reobfJar'
 }
@@ -84,4 +97,27 @@ tasks.named('jar', Jar).configure {
 tasks.named('test', Test).configure {
     useJUnitPlatform()
     testLogging { events 'failed'; exceptionFormat 'full' }
+}
+
+// The scene tool's class path, for tools/cine (it then runs with plain java, in about a second)
+tasks.register('cineClasspath') {
+    dependsOn 'classes'
+    def out = layout.buildDirectory.file('cine.classpath')
+    outputs.file out
+    inputs.files sourceSets.main.runtimeClasspath
+    doLast { out.get().asFile.text = sourceSets.main.runtimeClasspath.files.findAll { it.exists() }.join(File.pathSeparator) }
+}
+
+// The mods that film with it take its jar from their libs/ (-Pto=<folder>[,<folder>]: others than the checkouts next door)
+tasks.register('install') {
+    dependsOn 'build'
+    doLast {
+        def jar = file("${buildDir}/libs/${mod_id}-${mod_version}.jar")
+        def to = project.hasProperty('to') ? project.property('to').toString().split(',').collect { new File(it) } : ['../GroidCinematics/libs', '../Papon/libs'].collect { file(it) }
+        to.each { dir ->
+            if (!dir.isDirectory()) { logger.lifecycle("install: no ${dir}, skipped"); return }
+            copy { from jar; into dir }
+            logger.lifecycle("install: ${jar.name} -> ${dir}")
+        }
+    }
 }
