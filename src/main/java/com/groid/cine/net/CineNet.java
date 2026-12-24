@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * operator's scene overlay on or off.
  */
 public final class CineNet {
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(CinematicEngine.id("main"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -33,7 +33,10 @@ public final class CineNet {
 
     public static void register() {
         CHANNEL.registerMessage(0, Start.class, Start::encode, Start::decode, Start::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        CHANNEL.registerMessage(1, Stop.class, (m, b) -> b.writeVarInt(m.id()), b -> new Stop(b.readVarInt()), Stop::handle,
+        CHANNEL.registerMessage(1, Stop.class, (m, b) -> {
+            b.writeVarInt(m.id());
+            b.writeBoolean(m.skipped());
+        }, b -> new Stop(b.readVarInt(), b.readBoolean()), Stop::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(2, Subject.class, (m, b) -> {
             b.writeVarInt(m.id());
@@ -104,9 +107,10 @@ public final class CineNet {
         }
     }
 
-    public record Stop(int id) {
+    /** The scene is over; {@code skipped}: its viewers skipped it (what it was saying and showing is cut off with it). */
+    public record Stop(int id, boolean skipped) {
         void handle(Supplier<NetworkEvent.Context> ctx) {
-            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.stop(id)));
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.stop(id, skipped)));
             ctx.get().setPacketHandled(true);
         }
     }

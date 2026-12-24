@@ -32,6 +32,9 @@ public final class VoiceBank {
     private static final Map<String, Bank> BANKS = new HashMap<>();
     private static final List<String> NAMESPACES = new ArrayList<>();
 
+    /** Lines asked for that no bank has: said once each. */
+    private static final java.util.Set<String> MISSING = new java.util.HashSet<>();
+
     private VoiceBank() {}
 
     /** A mod ships voice banks under {@code assets/<namespace>/voice/}. */
@@ -90,10 +93,14 @@ public final class VoiceBank {
         return VoiceBank.class.getResourceAsStream("/assets/" + ns + "/voice/" + name + ".json");
     }
 
-    /** The line's length in ticks, or {@code fallback} when it has not been recorded. */
+    /** The line's length in ticks, or {@code fallback} when it has not been recorded (warned of once, unless {@code fallback} is negative: a caller only asking). */
     public static int ticks(String bank, String line, int fallback) {
         Line l = bank(bank).lines.get(line);
-        return l == null ? fallback : l.ticks;
+        if (l != null) return l.ticks;
+        synchronized (VoiceBank.class) {
+            if (fallback >= 0 && MISSING.add(bank + "." + line)) CinematicEngine.LOG.warn("[cine] no line '{}' in the voice bank '{}': {} ticks taken for it", line, bank, fallback);
+        }
+        return fallback;
     }
 
     /** How loud the line is {@code t} ticks in, 0..1 (0 before and after it). */

@@ -23,7 +23,7 @@ public abstract class HideMobsMixin {
             at = @At("HEAD"), cancellable = true, remap = false, require = 1)
     private void groid$hideMobs(Entity entity, Frustum frustum, double x, double y, double z, CallbackInfoReturnable<Boolean> cir) {
         var c = ClientScenes.ctx();
-        var s = ClientScenes.script();
+        var s = ClientScenes.guarded();
         if (c == null || s == null) return;
         if (entity instanceof LivingEntity && s.hides(c, entity)) {
             if (entity == Minecraft.getInstance().player && s.showSelf(c)) return;

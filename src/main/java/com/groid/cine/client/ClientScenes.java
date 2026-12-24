@@ -22,6 +22,8 @@ public final class ClientScenes {
 
     @Nullable private static SceneCtx ctx;
     @Nullable private static CineScript script;
+    /** The script as the engine calls it: a failure in it is a line in the log, never a crash ({@link Guarded}). */
+    @Nullable private static CineScript guarded;
 
     private ClientScenes() {}
 
@@ -36,20 +38,20 @@ public final class ClientScenes {
 
     /** The scene playing now silences the world. */
     public static boolean hushed() {
-        if (ctx == null || script == null) return false;
-        if (script.hushWorld(ctx)) return true;
+        if (ctx == null || guarded == null) return false;
+        if (guarded.hushWorld(ctx)) return true;
         for (Predicate<String> p : HUSHED) if (p.test(ctx.key)) return true;
         return false;
     }
 
     /** The scene playing now has music of its own ({@link CineScript#keepsMusic}). */
     static boolean keepsMusic() {
-        return ctx != null && script != null && script.keepsMusic(ctx);
+        return ctx != null && guarded != null && guarded.keepsMusic(ctx);
     }
 
     /** There is a scene, and its viewers may skip it ({@link CineScript#skippable}). */
     static boolean skippable() {
-        return ctx != null && script != null && script.skippable(ctx);
+        return ctx != null && guarded != null && guarded.skippable(ctx);
     }
 
     /** The keys of every registered script, sorted (for commands and the overlay). */
@@ -69,6 +71,12 @@ public final class ClientScenes {
         return script;
     }
 
+    /** The script playing as it may be called from anywhere: what fails in it is logged once and answered with nothing. */
+    @Nullable
+    public static CineScript guarded() {
+        return guarded;
+    }
+
     public static boolean running() {
         return ctx != null;
     }
@@ -85,12 +93,19 @@ public final class ClientScenes {
         }
         if (ctx != null) finish();
         ctx = new SceneCtx(m);
-        script = make.get();
         try {
-            script.preload(ctx, CinePreload.INSTANCE);
+            script = make.get();
         } catch (Throwable e) {
-            CinematicEngine.LOG.error("[cine] '{}' could not name what it plays", m.key(), e);
+            CinematicEngine.LOG.error("[cine] '{}' could not be made: it is not shown", m.key(), e);
+            ctx = null;
+            return;
         }
+        guarded = new Guarded(m.key(), script);
+        guarded.preload(ctx, CinePreload.INSTANCE);
+        if (script instanceof Storyboard sb && !net.minecraftforge.fml.loading.FMLEnvironment.production)
+            for (String p : sb.problems(ctx.duration)) CinematicEngine.LOG.warn("[cine] '{}': {}", m.key(), p);
+        // joined part way (or started there): what an earlier cue left on the screen is put there
+        if (ctx.t() > 0) guarded.catchUp(ctx, 0, ctx.t() - 1);
         FrameTimes.started();
         hideNightVision();
         CineDebug.started(ctx);
@@ -109,7 +124,16 @@ public final class ClientScenes {
     }
 
     public static void stop(int id) {
-        if (ctx != null && ctx.id == id) finish();
+        stop(id, false);
+    }
+
+    /** {@code skipped}: its viewers skipped it, so the line being said, the title and its sounds are cut off with it. */
+    public static void stop(int id, boolean skipped) {
+        if (ctx == null || ctx.id != id) return;
+        finish();
+        if (!skipped) return;
+        CineHud.clear();
+        CineSound.stopAll();
     }
 
     /** The server moved or held the scene's clock: cues run on from the new tick (a seek forward catches up at most two seconds of them). */
@@ -120,6 +144,8 @@ public final class ClientScenes {
             return;
         }
         if (tick < ctx.t()) ctx.lastTick = tick - 1;
+        // too far ahead for every cue between to be given: at least what they left on the screen is
+        else if (guarded != null && ctx.lastTick != Integer.MIN_VALUE && tick - ctx.lastTick > CATCH_UP) guarded.catchUp(ctx, ctx.lastTick + 1, tick - CATCH_UP - 1);
         ctx.set(tick, paused);
         CineDebug.note((paused ? "held at " : "running from ") + tick);
     }
@@ -130,13 +156,16 @@ public final class ClientScenes {
 
     /** The local player's night vision, set aside while a scene plays: it lifts the whole lightmap and washes the graded scenes out. */
     @Nullable private static net.minecraft.world.effect.MobEffectInstance nightVision;
+    /** When it was last taken off ({@link GameClock#time}): it runs on, on the server, while it is set aside. */
+    private static long nightVisionAt;
 
     private static void hideNightVision() {
         var p = Minecraft.getInstance().player;
         if (p == null) return;
         var fx = p.getEffect(net.minecraft.world.effect.MobEffects.NIGHT_VISION);
         if (fx == null) return;
-        if (nightVision == null) nightVision = new net.minecraft.world.effect.MobEffectInstance(fx);
+        nightVision = new net.minecraft.world.effect.MobEffectInstance(fx);
+        nightVisionAt = GameClock.time();
         p.removeEffectNoUpdate(net.minecraft.world.effect.MobEffects.NIGHT_VISION);
     }
 
@@ -144,25 +173,28 @@ public final class ClientScenes {
         var fx = nightVision;
         nightVision = null;
         var p = Minecraft.getInstance().player;
-        if (fx != null && p != null && !p.hasEffect(net.minecraft.world.effect.MobEffects.NIGHT_VISION)) p.forceAddEffect(fx, null);
+        if (fx == null || p == null || p.hasEffect(net.minecraft.world.effect.MobEffects.NIGHT_VISION)) return;
+        // only what is left of it: given back whole, one that ran out during the scene would never go (the server has already said it is over)
+        int left = fx.isInfiniteDuration() ? fx.getDuration() : (int) (fx.getDuration() - (GameClock.time() - nightVisionAt));
+        if (!fx.isInfiniteDuration() && left <= 0) return;
+        p.forceAddEffect(new net.minecraft.world.effect.MobEffectInstance(fx.getEffect(), left, fx.getAmplifier(), fx.isAmbient(), fx.isVisible(), fx.showIcon()), null);
     }
 
     private static void finish() {
-        if (ctx != null && script != null) {
+        if (ctx != null && guarded != null) {
             FrameTimes.ended(ctx);
-            try {
-                script.end(ctx);
-            } catch (Throwable e) {
-                CinematicEngine.LOG.error("[cine] '{}' end failed", ctx.key, e);
-            }
+            guarded.end(ctx);
         }
         ctx = null;
-        script = null;
+        script = guarded = null;
+        CineFx.over();
         CineSound.stopRamps();
         CineHud.clearCaptions();
         restoreNightVision();
     }
 
+    /** The most ticks of cues given at once after a seek. */
+    private static final int CATCH_UP = 40;
     /** The longest hang whose cues are all still given, in ticks: a fade back from black must not be lost with it. */
     private static final int HANG = 200;
 
@@ -187,16 +219,12 @@ public final class ClientScenes {
             return;
         }
         if (ctx.lastTick == Integer.MIN_VALUE) ctx.lastTick = now - 1;
-        int from = Math.max(ctx.lastTick + 1, now - (lost > 0 ? HANG : 40));
+        int from = Math.max(ctx.lastTick + 1, now - (lost > 0 ? HANG : CATCH_UP));
         try {
             for (int t = from; t <= now; t++) {
                 CineSound.late(lost > 0 ? now - t : GameClock.late());
-                script.tick(ctx, t);
+                guarded.tick(ctx, t);
             }
-        } catch (Throwable e) {
-            CinematicEngine.LOG.error("[cine] '{}' failed at tick {}; leaving it", ctx.key, now, e);
-            finish();
-            return;
         } finally {
             CineSound.late(0);
         }

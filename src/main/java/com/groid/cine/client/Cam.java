@@ -71,7 +71,7 @@ public final class Cam {
 
     /**
      * The dolly zoom: the camera pulled from {@code fromDist} to {@code toDist} along {@code dir} from {@code subject} while the lens narrows so the
-     * subject keeps the same size ({@code width} blocks fill the frame), and the world behind it rushes away (or in).
+     * subject keeps the same size ({@code width} blocks fill the frame's height), and the world behind it rushes away (or in).
      */
     public static Shot dollyZoom(Vec3 subject, Vec3 dir, double width, double fromDist, double toDist, float k) {
         double dist = Mth.lerp(k, fromDist, toDist);

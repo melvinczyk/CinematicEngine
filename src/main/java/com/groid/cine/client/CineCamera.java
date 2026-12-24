@@ -66,10 +66,12 @@ public final class CineCamera {
         fovO = fov;
         rollO = roll;
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         Shot shot = null;
         if (c != null && s != null && mc.level != null && mc.player != null && mc.player.isAlive()) {
             shot = s.shot(c);
+            // before the angle is looked for: a new shot is not to begin on the one the last had been turned to
+            if (shot != null && shot.cut()) unblockPick = 0;
             if (shot != null && !shot.free()) shot = unblock(mc, shot);
             if (shot != null && !untouched(c, s, shot)) shot = clearOf(mc, outOfSubject(shot));
         }
@@ -91,6 +93,7 @@ public final class CineCamera {
 
     private static void start(Minecraft mc, Shot shot) {
         active = true;
+        noWayAt = Integer.MIN_VALUE;
         savedType = mc.options.getCameraType();
         savedEntity = mc.getCameraEntity();
         mc.options.setCameraType(CameraType.FIRST_PERSON);
@@ -120,10 +123,11 @@ public final class CineCamera {
     static void frame(float partial) {
         if (!active || camera == null) return;
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         if (c == null || s == null) return;
         Shot shot = s.frameShot(c, partial);
         if (shot == null) return;
+        if (shot.cut()) unblockPick = 0;
         // an exact shot that is not free (indoors: a crypt, a gate) is still kept off the walls
         if (!shot.free()) shot = unblock(Minecraft.getInstance(), shot);
         pin(untouched(c, s, shot) ? shot : clearOf(Minecraft.getInstance(), outOfSubject(shot)));
@@ -143,7 +147,7 @@ public final class CineCamera {
     private static void move(Shot shot) {
         if (camera == null) return;
         if (shot.exact()) {
-            pin(shot.free() ? shot : unblock(Minecraft.getInstance(), shot));
+            pin(shot);
             return;
         }
         // a cut is a cut whether or not its tick was seen: a shot far from the camera, or facing elsewhere, is jumped to

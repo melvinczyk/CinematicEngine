@@ -77,6 +77,13 @@ public final class CineFx {
         blurWant = Math.max(blurWant, radius);
     }
 
+    /** The scene is over: what it held on the screen is let go (a black that was lifting slowly lifts in a second or so: the player has their eyes back). */
+    static void over() {
+        tintTarget = vignetteTarget = fadeTarget = 0;
+        fadeSpeed = Math.max(fadeSpeed, 0.03F);
+        blurWant = 0;
+    }
+
     static void tick() {
         for (Iterator<Shake> it = SHAKES.iterator(); it.hasNext(); ) {
             Shake s = it.next();

@@ -17,7 +17,7 @@ import java.util.function.Predicate;
 /**
  * A scene written as a list of beats instead of a class of {@code if (t < 40) ... else if}: shots laid end to end on the scene's clock, and
  * cues at ticks. It is a {@link CineScript}, so it registers like any other; a script class can also build one and hand its calls to it.
- * Every shot cuts in on its first tick unless {@link #blend} says to ease in; a {@link #path} is placed every frame. The overlay
+ * Every shot cuts in on its first tick unless {@link #blend} says to ease in; a {@link #path} and a {@link #move} are placed every frame. The overlay
  * ({@code /groid scene debug}) names the shot playing, and the director's view draws where the camera will go.
  *
  * <pre>
@@ -45,9 +45,12 @@ public class Storyboard implements CineScript {
         void run(SceneCtx c, int t);
     }
 
-    private record Seg(int from, int to, String name, @Nullable ShotFn fn, @Nullable CamPath path, boolean blend) {}
+    private record Seg(int from, int to, String name, @Nullable ShotFn fn, @Nullable CamPath path, int blend, boolean live) {
+        /** Placed every frame, not eased after from tick to tick. */
+        boolean framed() { return path != null || live; }
+    }
 
-    private record Span(int from, int to, int every, Cue cue) {}
+    private record Span(int from, int to, int every, Cue cue, boolean state) {}
 
     private final List<Seg> shots = new ArrayList<>();
     private final List<Span> cues = new ArrayList<>();
@@ -82,21 +85,32 @@ public class Storyboard implements CineScript {
 
     /** A shot from tick {@code from} until {@code to}, worked out each tick and eased between ticks; it cuts in. */
     public Storyboard shot(int from, int to, String name, ShotFn fn) {
-        shots.add(new Seg(from, to, name, fn, null, false));
+        shots.add(new Seg(from, to, name, fn, null, 0, false));
+        return this;
+    }
+
+    /** As {@link #shot}, placed exactly every frame ({@code k} and {@code time} run between ticks): for a fast move, or one that must be as smooth as the screen. */
+    public Storyboard move(int from, int to, String name, ShotFn fn) {
+        shots.add(new Seg(from, to, name, fn, null, 0, true));
         return this;
     }
 
     /** A keyframed move placed exactly every frame ({@link CamPath}; its key times count from {@code from}). */
     public Storyboard path(int from, int to, String name, CamPath path) {
-        shots.add(new Seg(from, to, name, null, path, false));
+        shots.add(new Seg(from, to, name, null, path, 0, true));
         return this;
     }
 
-    /** The shot added last eases in from the one before instead of cutting. */
+    /** The shot added last eases in from the one before instead of cutting (a {@link #path} or a {@link #move} over a second). */
     public Storyboard blend() {
+        return blend(20);
+    }
+
+    /** As {@link #blend()}, over {@code ticks} (a {@link #shot} always eases at the camera's own pace). */
+    public Storyboard blend(int ticks) {
         if (!shots.isEmpty()) {
             Seg s = shots.remove(shots.size() - 1);
-            shots.add(new Seg(s.from, s.to, s.name, s.fn, s.path, true));
+            shots.add(new Seg(s.from, s.to, s.name, s.fn, s.path, Math.max(1, ticks), s.live));
         }
         return this;
     }
@@ -104,19 +118,28 @@ public class Storyboard implements CineScript {
     // ------------------------------------------------------------------ cues
 
     public Storyboard at(int t, Cue cue) {
-        cues.add(new Span(t, t, 1, cue));
+        cues.add(new Span(t, t, 1, cue, false));
+        return this;
+    }
+
+    /**
+     * A cue that leaves something on (a fade, a tint, a vignette, a held sound): as {@link #at}, and given too to a viewer who joins after it or is moved
+     * past it, so they see the scene as it is then.
+     */
+    public Storyboard state(int t, Cue cue) {
+        cues.add(new Span(t, t, 1, cue, true));
         return this;
     }
 
     /** Every tick from {@code from} until {@code to} (exclusive). */
     public Storyboard during(int from, int to, Cue cue) {
-        cues.add(new Span(from, to - 1, 1, cue));
+        cues.add(new Span(from, to - 1, 1, cue, false));
         return this;
     }
 
     /** Every {@code period} ticks from {@code from} until {@code to} (exclusive), the first at {@code from}. */
     public Storyboard every(int from, int to, int period, Cue cue) {
-        cues.add(new Span(from, to - 1, Math.max(1, period), cue));
+        cues.add(new Span(from, to - 1, Math.max(1, period), cue, false));
         return this;
     }
 
@@ -152,7 +175,51 @@ public class Storyboard implements CineScript {
 
     /** To black ({@code 1}) or back ({@code 0}), {@code speed} a tick. */
     public Storyboard fade(int t, float target, float speed) {
-        return at(t, (c, u) -> CineFx.fade(target, speed));
+        return state(t, (c, u) -> CineFx.fade(target, speed));
+    }
+
+    /** The frame washed in {@code rgb} at {@code strength} from here on (0: off again), eased ({@link CineFx#tint}). */
+    public Storyboard tint(int t, int rgb, float strength) {
+        return state(t, (c, u) -> CineFx.tint(rgb, strength));
+    }
+
+    /** The dark edge of the frame from here on, 0..1, eased. */
+    public Storyboard vignette(int t, float strength) {
+        return state(t, (c, u) -> CineFx.vignette(strength));
+    }
+
+    /**
+     * What is wrong with the board for a scene of {@code duration} ticks: stretches nothing films, shots never seen, cues past the end. Logged as the scene
+     * starts in a development run; empty when all is well.
+     */
+    public List<String> problems(int duration) {
+        List<String> out = new ArrayList<>();
+        if (!shots.isEmpty()) {
+            int gap = -1;
+            for (int t = 0; t <= duration; t++) {
+                boolean filmed = t == duration || seg(t) != null;
+                if (!filmed && gap < 0) gap = t;
+                if (filmed && gap >= 0) {
+                    out.add("nothing films ticks " + gap + "-" + t + ": the camera goes back to the player");
+                    gap = -1;
+                }
+            }
+        }
+        for (Seg s : shots) {
+            boolean seen = false;
+            for (int t = s.from; t < s.to && !seen; t++) seen = seg(t) == s;
+            if (!seen) out.add("the shot '" + s.name + "' [" + s.from + "-" + s.to + "] is never seen" + (s.to <= s.from ? " (it is empty)" : " (others lie over all of it)"));
+            else if (s.from >= duration) out.add("the shot '" + s.name + "' starts at " + s.from + ", after the scene's end at " + duration);
+        }
+        for (Span s : cues) if (s.from > duration) out.add("a cue at " + s.from + " comes after the scene's end at " + duration);
+        return out;
+    }
+
+    /** The tick the last shot ends on: the scene's length, for a board that is filmed to its end. */
+    public int length() {
+        int n = 0;
+        for (Seg s : shots) n = Math.max(n, s.to);
+        return n;
     }
 
     // ------------------------------------------------------------------ the rest of a script
@@ -221,26 +288,38 @@ public class Storyboard implements CineScript {
         return s.fn == null ? null : s.fn.at(c, Math.min(1F, Math.max(0F, k)), time);
     }
 
+    /** The shot {@code s} at {@code time}, still easing out of the one before if it was told to. */
+    @Nullable
+    private Shot blended(SceneCtx c, Seg s, float time) {
+        Shot shot = sample(c, s, time);
+        if (shot == null || !s.framed() || s.blend <= 0 || time >= s.from + s.blend) return shot;
+        Seg before = seg(s.from - 1);
+        Shot last = before == null ? null : sample(c, before, time);
+        return last == null ? shot : Cam.between(last, shot, (time - s.from) / s.blend).withCut(false);
+    }
+
     @Override
     public @Nullable Shot shot(SceneCtx c) {
         int t = c.t();
         Seg s = seg(t);
         if (s == null) return null;
-        Shot shot = sample(c, s, t);
+        Shot shot = blended(c, s, t);
         if (shot == null) return null;
-        return t == s.from && !s.blend ? shot.withCut(true) : shot;
+        return t == s.from && s.blend == 0 ? shot.withCut(true) : shot;
     }
 
     @Override
     public @Nullable Shot frameShot(SceneCtx c, float partial) {
         Seg s = seg(c.t());
-        return s == null || s.path == null ? null : s.path.at(c.time(partial) - s.from);
+        if (s == null || !s.framed()) return null;
+        Shot shot = blended(c, s, c.time(partial));
+        return shot != null && c.t() == s.from && s.blend == 0 ? shot.withCut(true) : shot;
     }
 
     @Override
     public @Nullable Shot preview(SceneCtx c, float time) {
         Seg s = seg(time);
-        return s == null ? null : sample(c, s, time);
+        return s == null ? null : blended(c, s, time);
     }
 
     @Override
@@ -258,9 +337,23 @@ public class Storyboard implements CineScript {
 
     @Override
     public void tick(SceneCtx c, int t) {
+        RuntimeException first = null;
         for (Span s : cues) {
-            if (t >= s.from && t <= s.to && (t - s.from) % s.every == 0) s.cue.run(c, t);
+            if (t < s.from || t > s.to || (t - s.from) % s.every != 0) continue;
+            // one cue that fails does not take the others of its tick with it
+            try {
+                s.cue.run(c, t);
+            } catch (RuntimeException e) {
+                if (first == null) first = e;
+                else first.addSuppressed(e);
+            }
         }
+        if (first != null) throw first;
+    }
+
+    @Override
+    public void catchUp(SceneCtx c, int from, int to) {
+        for (Span s : cues) if (s.state && s.from >= from && s.from <= to) s.cue.run(c, s.from);
     }
 
     @Override

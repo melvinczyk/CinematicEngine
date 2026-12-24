@@ -118,7 +118,7 @@ public final class CineDebug {
     static String shotName(SceneCtx c) { return shotLabel(c); }
 
     private static String shotLabel(SceneCtx c) {
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         String n = s == null ? null : s.shotName(c);
         return n == null ? "" : " (" + n + ")";
     }
@@ -133,7 +133,7 @@ public final class CineDebug {
         if (mode == 0) return;
         Minecraft mc = Minecraft.getInstance();
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         List<String> rows = new ArrayList<>();
         if (c == null || s == null) {
             rows.add("no scene  (" + ClientScenes.keys().size() + " scripts registered)");
@@ -165,7 +165,7 @@ public final class CineDebug {
     static void render(PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 cam, float partial) {
         if (!director()) return;
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         if (c == null || s == null) return;
         VertexConsumer v = buffers.getBuffer(RenderType.lines());
         pose.pushPose();

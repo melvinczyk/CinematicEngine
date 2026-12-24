@@ -89,9 +89,7 @@ public final class ActiveScene {
     /** Names the boss (he may not exist when the scene starts); everyone watching is told. */
     public void setSubject(Entity e) {
         subject = e.getId();
-        for (ServerPlayer p : level.players()) {
-            if (viewers.contains(p.getUUID())) CineNet.send(p, new CineNet.Subject(id, subject));
-        }
+        for (ServerPlayer p : SceneManager.watchers(this)) CineNet.send(p, new CineNet.Subject(id, subject));
     }
 
     /** Ends the scene at the next tick (an abort, or the boss gone). */
