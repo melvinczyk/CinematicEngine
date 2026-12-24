@@ -167,11 +167,14 @@ final class Staging {
         Film.Role r = film.cast.get(name);
         Stage.Body b = stage.real(r, t);
         if (b != null) return b;
-        Vec3 at = placing.add(name) ? place(r.at, t, "feet") : stage.anchor();
-        float yaw = r.facing == null || !placing.add(name + "'s face") ? stage.yaw() + (float) r.face : toward(at, place(r.facing, t, "eyes"), stage.yaw());
-        placing.remove(name);
-        placing.remove(name + "'s face");
-        return sized(r, at, yaw);
+        float ahead = stage.yaw() + (float) r.face;
+        if (!placing.add(name)) return sized(r, stage.anchor(), ahead);
+        try {
+            Vec3 at = place(r.at, t, "feet");
+            return sized(r, at, r.facing == null ? ahead : toward(at, place(r.facing, t, "eyes"), stage.yaw()));
+        } finally {
+            placing.remove(name);
+        }
     }
 
     /** Who is being placed now: two who are placed by each other would go round for ever. */

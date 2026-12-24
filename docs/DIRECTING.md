@@ -1,7 +1,7 @@
 # Directing with the Cinematic Engine
 
-How to make a scene that is not stiff, bland or boring, and how the engine's simulator (`com.groid.cine.sim`, see
-`docs/SIMULATOR.md`) checks it. Every rule here is either checked by the critic (marked **[checked]**, with its rule id) or is advice the
+How to make a scene that is not stiff, bland or boring, and how the engine's simulator (`com.groid.cine.sim`; for a film,
+`tools/cine.py check`) checks it. Every rule here is either checked by the critic (marked **[checked]**, with its rule id) or is advice the
 critic cannot see (marked **[craft]**). The numbers are where the critic draws its lines; a scene may break any of them on purpose by
 saying so (`Take.tags`: `"break:<rule id>"`).
 

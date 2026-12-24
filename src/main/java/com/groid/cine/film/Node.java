@@ -48,7 +48,8 @@ final class Node {
     @Nullable
     JsonElement get(String key) {
         asked.add(key);
-        synchronized (KNOWN) { KNOWN.add(key); }
+        // (the names in a cast are its own)
+        if (!path.equals("cast")) synchronized (KNOWN) { KNOWN.add(key); }
         JsonElement e = o.get(key);
         return e == null || e.isJsonNull() ? null : e;
     }

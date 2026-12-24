@@ -19,8 +19,8 @@ import java.util.Map;
 
 /**
  * The scene simulator: films a {@link SimScene} offline, sample by sample, with the same pure functions the client films from; runs the
- * critic's rules ({@link Rule#all}) and the scene's own; measures every take ({@link ShotStats}); writes the report and the frames the
- * renderer draws (tools/cine_render.py). No game, no window: seconds for minutes of film. docs/SIMULATOR.md.
+ * critic's rules ({@link Rule#all}) and the scene's own; measures every take ({@link ShotStats}); writes the report and every frame's
+ * numbers for a mod's own renderer. No game, no window: seconds for minutes of film. The rules: docs/DIRECTING.md.
  * <pre>
  * Simulator.Result r = new Simulator(scene).out(Path.of("build/scene"), "act1").run();
  * if (!r.critic().passes()) throw new AssertionError(r.report());
