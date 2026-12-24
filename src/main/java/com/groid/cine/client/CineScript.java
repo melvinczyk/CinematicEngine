@@ -43,6 +43,13 @@ public interface CineScript {
     /** Once per scene tick, in order (ticks missed to lag are caught up): cues for sounds, particles, flashes, shakes. */
     default void tick(SceneCtx c, int t) {}
 
+    /**
+     * The clock has passed ticks {@code from} to {@code to} without {@link #tick} (a viewer joining part way, a long seek): put on the screen what their
+     * cues would have left there (a tint, a fade to black, a held sound), and none of what they would only have played. A {@link Storyboard} runs its
+     * {@link Storyboard#state state} cues.
+     */
+    default void catchUp(SceneCtx c, int from, int to) {}
+
     /** World-space effects, drawn after particles, camera-relative ({@code cam} is the camera's position). */
     default void render(SceneCtx c, PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 cam, float partial) {}
 

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** The engine's pure parts: a storyboard's shots and cues on the clock, the camera moves, a held clock. No game needed. */
 class StoryboardTest {
@@ -124,5 +125,68 @@ class StoryboardTest {
         assertEquals(0, p.at(-5).eye().x, 1e-6);
         assertEquals(10, p.at(50).eye().x, 1e-6);
         assertTrue(p.at(10).exact());
+    }
+
+    @Test
+    void aPathBlendsOutOfTheShotBefore() {
+        CamPath p = CamPath.of().key(0, new Vec3(100, 0, 0), new Vec3(100, 0, 5), 40).key(40, new Vec3(100, 0, 0), new Vec3(100, 0, 5), 40);
+        Storyboard sb = Storyboard.of().shot(0, 20, "a", (c, k, t) -> at(0)).path(20, 60, "b", p).blend(10);
+        SceneCtx c = ctx(20, false);
+        assertFalse(sb.shot(c).cut());
+        assertEquals(0, sb.frameShot(c, 0).eye().x, 1e-6, "it starts where the last shot was");
+        assertEquals(50, sb.preview(c, 25).eye().x, 1e-6);
+        assertEquals(100, sb.preview(c, 30).eye().x, 1e-6, "and is on its own path when the blend is over");
+        Storyboard cut = Storyboard.of().shot(0, 20, "a", (d, k, t) -> at(0)).path(20, 60, "b", p);
+        assertTrue(cut.shot(c).cut());
+        assertEquals(100, cut.frameShot(c, 0).eye().x, 1e-6);
+    }
+
+    @Test
+    void aMoveIsPlacedBetweenTicks() {
+        Storyboard sb = Storyboard.of().move(0, 100, "slide", (c, k, t) -> at(t));
+        SceneCtx c = ctx(10, false);
+        assertEquals(10.25, sb.frameShot(c, 0.25F).eye().x, 1e-6);
+        assertNull(Storyboard.of().shot(0, 100, "eased", (d, k, t) -> at(t)).frameShot(c, 0.25F));
+    }
+
+    @Test
+    void lateViewersGetWhatWasLeftOn() {
+        List<String> fired = new ArrayList<>();
+        Storyboard sb = Storyboard.of().state(5, (c, t) -> fired.add("tint")).at(6, (c, t) -> fired.add("bang")).state(50, (c, t) -> fired.add("later"));
+        sb.catchUp(ctx(20, false), 0, 19);
+        assertEquals(List.of("tint"), fired);
+    }
+
+    @Test
+    void oneBadCueDoesNotTakeTheOthers() {
+        List<String> fired = new ArrayList<>();
+        Storyboard sb = Storyboard.of().at(5, (c, t) -> { throw new IllegalStateException("gone"); }).at(5, (c, t) -> fired.add("fine"));
+        assertThrows(IllegalStateException.class, () -> sb.tick(ctx(5, false), 5));
+        assertEquals(List.of("fine"), fired);
+    }
+
+    @Test
+    void aBoardSaysWhatIsWrongWithIt() {
+        Storyboard sb = Storyboard.of().shot(0, 20, "a", (c, k, t) -> at(0)).shot(30, 60, "b", (c, k, t) -> at(0)).shot(40, 40, "none", (c, k, t) -> at(0)).at(90, (c, t) -> {});
+        String all = String.join("; ", sb.problems(60));
+        assertTrue(all.contains("nothing films ticks 20-30"), all);
+        assertTrue(all.contains("'none'"), all);
+        assertTrue(all.contains("a cue at 90"), all);
+        assertEquals(60, sb.length());
+        assertEquals(List.of(), Storyboard.of().shot(0, 20, "a", (c, k, t) -> at(0)).problems(20));
+    }
+
+    @Test
+    void aBrokenScriptIsAnsweredWithNothing() {
+        CineScript bad = new CineScript() {
+            @Override public Shot shot(SceneCtx c) { return new Shot(new Vec3(Double.NaN, 0, 0), Vec3.ZERO, 70, false); }
+            @Override public boolean hideMobs(SceneCtx c) { throw new NullPointerException("no boss"); }
+            @Override public void tick(SceneCtx c, int t) { throw new NullPointerException("no boss"); }
+        };
+        Guarded g = new Guarded("bad", bad);
+        SceneCtx c = ctx(0, false);
+        assertNull(g.shot(c), "a camera at no place is no shot");
+        assertFalse(g.hideMobs(c));
+        g.tick(c, 0);
     }
 }

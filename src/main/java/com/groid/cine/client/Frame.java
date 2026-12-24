@@ -12,7 +12,7 @@ import net.minecraft.world.phys.Vec3;
  * Frame.on(face, yaw).height(1.4).angle(30).tilt(8).place(-0.33F, 0.15F).shot()   // a close three-quarter from a little below, on the left third
  * Frame.on(face, yaw).with(other).height(3).angle(90).shot()                       // a two-shot, side on
  * </pre>
- * Angles: {@code angle} is round from the subject's front (0 straight on, 90 its left side, -90 its right, 180 behind); {@code tilt} &gt; 0
+ * Angles: {@code angle} is round from the subject's front (0 straight on, 90 its right side, -90 its left, 180 behind); {@code tilt} &gt; 0
  * puts the camera below the eyes looking up (a hero, a threat), &lt; 0 above looking down (small, beaten). {@code place} is the
  * subject's spot on screen, -1..1 of the half frame (+x right, +y up): ±0.33 is a third.
  */
@@ -34,7 +34,7 @@ public final class Frame {
     /** The world's height the frame takes in at the subject, in blocks: ~0.8 an extreme close-up, ~1.4 a close-up, ~2.6 a medium, ~7 a wide. */
     public Frame height(double blocks) { this.height = blocks; return this; }
 
-    /** Round from the subject's front, degrees (+ toward its left). */
+    /** Round from the subject's front, degrees (+ toward its right). */
     public Frame angle(float deg) { this.angle = deg; return this; }
 
     /** + from below looking up, - from above looking down, degrees. */

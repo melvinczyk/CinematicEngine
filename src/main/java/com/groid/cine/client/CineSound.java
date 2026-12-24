@@ -50,6 +50,9 @@ public final class CineSound {
     /** The held sounds the scene is playing ({@link #ramp}), stopped when it ends. */
     private static final List<Ramp> RAMPS = new ArrayList<>();
 
+    /** The sounds the scene has played, for a skip to cut off with it. */
+    private static final List<SoundInstance> PLAYED = new ArrayList<>();
+
     /** How late the cues running now are, in ticks (the game hung): their sounds start that far in. */
     private static int late;
     /** Sounds asked for late, and when they should have begun (nanoTime): taken up on the sound thread as each starts. */
@@ -96,6 +99,7 @@ public final class CineSound {
         if (late > 2 && !s.isLooping()) LATE.put(s, System.nanoTime() - late * 50_000_000L);
         try {
             Minecraft.getInstance().getSoundManager().play(s);
+            if (ClientScenes.running()) PLAYED.add(s);
         } finally {
             own = false;
         }
@@ -160,9 +164,21 @@ public final class CineSound {
         float at(float time);
     }
 
+    /** Everything the last scene was still playing stops (it was skipped). */
+    static void stopAll() {
+        for (SoundInstance s : LAST) Minecraft.getInstance().getSoundManager().stop(s);
+        LAST.clear();
+    }
+
+    /** What the scene just over played: kept until the next is, in case it was skipped. */
+    private static final List<SoundInstance> LAST = new ArrayList<>();
+
     /** All held sounds stop (the scene ended). */
     static void stopRamps() {
         LATE.clear();
+        LAST.clear();
+        LAST.addAll(PLAYED);
+        PLAYED.clear();
         for (Ramp r : RAMPS) r.end();
         RAMPS.clear();
     }

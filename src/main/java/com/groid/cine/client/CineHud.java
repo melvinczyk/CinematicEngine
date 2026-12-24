@@ -59,8 +59,8 @@ public final class CineHud {
         CineDebug.note("title " + t.main().getString());
     }
 
-    /** The subtitle in the lower bar for {@code ticks}. */
-    public static void say(Component who, int color, Component text, int ticks) {
+    /** The subtitle in the lower bar for {@code ticks}; {@code who} null: nobody's (a narrator). */
+    public static void say(@Nullable Component who, int color, Component text, int ticks) {
         speaker = who;
         speakerColor = color;
         line = text;
@@ -181,7 +181,7 @@ public final class CineHud {
         float v = CineFx.vignetteNow(pt);
         if (v > 0.004F) vignette(g, w, h, v);
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         float fl = CineFx.flash(pt);
         if (fl > 0) g.fill(0, 0, w, h, ((int) (Math.min(1F, fl) * 255) << 24) | (CineFx.flashColor() & 0xFFFFFF));
         float k = CineCamera.bars(pt);

@@ -1,8 +1,16 @@
 # Cinematic Engine
 
-The scene engine every cutscene is filmed with, split out of Groid Cinematics on 2026-10-26 so later mods can use it. Its own mod
-(`CinematicEngine/`, modid `cinematicengine`, package `com.groid.cine`); Groid World (`GroidWorld/`, modid `groidcinematics`) needs it.
-The engine knows nothing of Groid: a mod registers its scripts, voice namespace, hushed scenes and player casts.
+Cutscenes for Forge 1.20.1: a mod of its own (modid `cinematicengine`, package `com.groid.cine`) that knows nothing of any other. Groid World needs it;
+Papon films with it when it is there.
+
+**Three ways to make a scene, simplest first:**
+
+1. **A film**: a JSON file, or the same in Java. Say what each shot is of; the camera is worked out, checked without the game, edited while it runs.
+   `docs/SCENE_FILES.md`. Start here.
+2. **A `Storyboard`**: Java, shots laid end to end, the camera placed by you. For cameras or effects a film has no word for.
+3. **A `CineScript`**: the whole interface.
+
+The rest of this page is what is under all three. How to make a scene good: `docs/DIRECTING.md`.
 
 ## How a scene runs
 
@@ -12,10 +20,9 @@ The engine knows nothing of Groid: a mod registers its scripts, voice namespace,
 3. **Client** (`client/`): `ClientScenes` makes the script registered for the key, runs its `tick(c, t)` cues on the scene's clock, and
    `CineCamera` films `shot(c)` (or `frameShot(c, partial)` every frame). `CineHud`, `CineFx`, `CineSound` draw and play what the cues ask.
 
-## Writing a scene
+## A scene in Java: the Storyboard
 
-A `CineScript` (shot, tick, render, hud, fog, hideMobs, end) is still the full interface. For new scenes use a **`Storyboard`**: shots laid
-end to end, cues at ticks, no `if (t < 40) ... else if` chains.
+Shots laid end to end and cues at ticks, no `if (t < 40) ... else if` chains. (A `CineScript` is the full interface: shot, tick, render, hud, fog, hideMobs, end.)
 
 ```java
 ClientScenes.register("mymod_reveal", () -> Storyboard.of()
@@ -31,6 +38,11 @@ ClientScenes.register("mymod_reveal", () -> Storyboard.of()
 
 - Each `shot` cuts in on its first tick (`.blend()` after it eases in instead). A `ShotFn` gets `k` (0..1 through the shot) and `time`: use
   them, not `c.t()`, so the director's view can draw the path ahead.
+- `.move(from, to, name, fn)` is a `shot` placed every frame; `.blend(ticks)` eases in over that many ticks.
+- `.fade`, `.tint`, `.vignette` and `.state(t, cue)` leave something on the screen: a viewer who joins late gets what they left. `.at` is for what passes.
+  A `CineScript` of your own does it in `catchUp(c, from, to)`.
+- In a dev run the log says what is wrong with a storyboard as it starts (gaps, overlaps, cues after its end: `problems(duration)`).
+- What fails in a script is logged once with its tick, and the scene goes on without it: it never crashes the game or leaves anyone held.
 - `Cam`: `look`, `dolly`, `crane`, `orbit` (round a point or an entity's facing), `dollyZoom` (subject stays, world rushes), `overShoulder`,
   `track` (ride along), `handheld` (smooth, same on every screen), `dutch`; envelopes `ramp`, `window`, `k`.
 - `CamPath`: ReplayMod-style keyframes (centripetal Catmull-Rom eye and aim, monotone fov and roll), placed every frame.
@@ -103,19 +115,20 @@ Search an autoshot run's log for them.
 
 ## Seeing and fixing a scene
 
-- `/groid scene debug` (or the unbound "Scene debug" key): the overlay names the scene, its tick, the shot (`CineScript.shotName`; every
+- `/cine debug` (or the unbound "Scene debug" key): the overlay names the scene, its tick, the shot (`CineScript.shotName`; every
   `Storyboard` names its own), the camera's place, aim, lens and roll, whether the view is clear, and the last cues fired with their ticks.
-- `/groid scene debug director`: the scene plays but the camera is not taken; walk the set while the camera is drawn (frustum, aim), with its
+- `/cine debug director`: the scene plays but the camera is not taken; walk the set while the camera is drawn (frustum, aim), with its
   trail and the path ahead (`CineScript.preview`), and the scene's anchor and axes (front red, right green, up blue).
 - **How evenly it plays**: the overlay's frame line (fps, average, slowest 1 in 100, worst, and the scene's own share). In the log, every scene ends with
   `[cine] '<scene>' played: ... fps, slowest 1% ..., worst ... at tick N (<shot>)`, and a frame over 100 ms is named with its shot: `[cine] slow: ...`.
-- `./gradlew runEngineClient -Pcinebench` (or `=stall,crowd`): films small scenes in a flat world, measures all of the above, logs `[bench] ...`
+- `./gradlew runClient -Pcinebench` (or `=stall,crowd`; `=films` plays the example films and says what works): films small scenes in a flat world, measures all of the above, logs `[bench] ...`
   and quits; about a minute after the game is up (`client/dev/CineBench`).
-- `/groid scene pause|resume|step [ticks]|seek <tick>`: hold the clock on the server and every screen, run it on a few ticks, jump ahead.
-- `/groid scene view <id> [players]`: watch a running scene from anywhere.
+- `/cine pause|resume|step [ticks]|seek <tick>`: hold the clock on the server and every screen, run it on a few ticks, jump ahead.
+- `/cine view <id> [players]`: watch a running scene from anywhere.
 
 ## Other mods using it
 
-Depend on `cinematicengine` (mandatory, `[1.0,2)`), register scripts in client setup (`ClientScenes.register`), your voice namespace
-(`VoiceBank.register(modid)`), mount `SceneCommands.scene()` under your own command, and start scenes with `SceneSpec`. Put
-`cinematicengine.mixins.json` in your dev runs' `-mixin.config` args (see `GroidWorld/build.gradle`).
+Depend on `cinematicengine`; films need nothing more. For Java scenes: register scripts in client setup (`ClientScenes.register`), your voice namespace
+(`VoiceBank.register(modid)`), and start scenes with `SceneSpec`. `/cine` has the controls; `SceneCommands.scene()` mounts them under your own command too.
+Put `cinematicengine.mixins.json` in your dev runs' `-mixin.config` args. `./gradlew install` builds the jar and puts it in the `libs/` of the mods next door
+(`-Pto=<folder>` for others). Client and server must have the same network version (`CineNet.VERSION`): ship the engine and what uses it together.

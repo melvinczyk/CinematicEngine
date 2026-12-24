@@ -74,7 +74,7 @@ public final class SceneManager {
         for (ActiveScene s : SCENES) {
             if (!s.viewers.remove(p.getUUID())) continue;
             s.skipVotes.remove(p.getUUID());
-            CineNet.send(p, new CineNet.Stop(s.id));
+            CineNet.send(p, new CineNet.Stop(s.id, false));
             if (s.ferried.remove(p.getUUID())) Ferry.home(p);
         }
     }
@@ -148,6 +148,17 @@ public final class SceneManager {
         return false;
     }
 
+    /** The scene's viewers who are online, in whatever level they are (a follower may watch from another one). */
+    static List<ServerPlayer> watchers(ActiveScene s) {
+        List<ServerPlayer> l = new ArrayList<>();
+        var players = s.level.getServer().getPlayerList();
+        for (UUID id : s.viewers) {
+            ServerPlayer p = players.getPlayer(id);
+            if (p != null) l.add(p);
+        }
+        return l;
+    }
+
     @Nullable
     private static ActiveScene watched(ServerPlayer p) {
         for (ActiveScene s : SCENES) if (!s.stopped && s.watching(p)) return s;
@@ -163,7 +174,7 @@ public final class SceneManager {
             s.ferried.add(p.getUUID());
         }
         s.viewers.add(p.getUUID());
-        CineNet.send(p, s.startMessage());
+        s.show(p);
         return true;
     }
 
@@ -209,7 +220,7 @@ public final class SceneManager {
                 s.ferried.add(p.getUUID());
             }
             s.viewers.add(p.getUUID());
-            CineNet.send(p, s.startMessage());
+            s.show(p);
         }
         // and those following a viewer, from where it is
         for (UUID id : new ArrayList<>(s.viewers)) {
@@ -218,7 +229,7 @@ public final class SceneManager {
             for (ServerPlayer f : followers.apply(v)) {
                 if (s.viewers.contains(f.getUUID()) || watched(f) != null) continue;
                 s.viewers.add(f.getUUID());
-                CineNet.send(f, s.startMessage());
+                s.show(f);
             }
         }
     }
@@ -233,7 +244,8 @@ public final class SceneManager {
                 continue;
             }
             int t = s.tick();
-            if (!s.stopped && s.ticker != null) {
+            // (a scene moved to its last tick has had that tick's cues already)
+            if (!s.stopped && s.ticker != null && t <= s.duration()) {
                 try {
                     s.ticker.tick(s, t);
                 } catch (Throwable e) {
@@ -244,9 +256,7 @@ public final class SceneManager {
             if (s.stepLeft > 0 && --s.stepLeft == 0) clock(s);
             // every second, the server's tick: a client that ran ahead of a lagging server slows down to it
             else if (t % 20 == 0 && !s.paused) {
-                for (ServerPlayer p : s.level.players()) {
-                    if (s.viewers.contains(p.getUUID())) CineNet.send(p, new CineNet.Clock(s.id, t, false, true));
-                }
+                for (ServerPlayer p : watchers(s)) CineNet.send(p, new CineNet.Clock(s.id, t, false, true));
             }
             if (!s.stopped) checkSkip(s);
             if (s.skip && !s.stopped) fastForward(s, t + 1);
@@ -257,7 +267,7 @@ public final class SceneManager {
 
     /**
      * Mobs near a scene's viewers stand still and drop their targets while it plays, so nothing is aggroed on the watchers (or loud) when they
-     * are let go. Mobs that already have no AI (the scene's own cast, a boss held by its mod) are left as they are.
+     * are let go. Mobs that already have no AI (a boss held by its mod) and the scene's own cast ({@link Staged}) are left as they are.
      */
     private static void freeze(ServerLevel level) {
         Set<UUID> hold = new HashSet<>();
@@ -267,7 +277,7 @@ public final class SceneManager {
             for (ServerPlayer p : level.players()) {
                 if (!s.viewers.contains(p.getUUID())) continue;
                 for (Mob m : level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(FREEZE_RANGE))) {
-                    if (m == subject || !m.isAlive()) continue;
+                    if (m == subject || !m.isAlive() || Staged.is(m)) continue;
                     if (!FROZEN.contains(m.getUUID())) {
                         if (m.isNoAi()) continue;
                         m.setNoAi(true);
@@ -341,13 +351,11 @@ public final class SceneManager {
     public static void step(ActiveScene s, int ticks) {
         if (!s.paused) pause(s, true);
         s.stepLeft = Math.max(1, ticks);
-        for (ServerPlayer p : s.level.players()) {
-            if (s.viewers.contains(p.getUUID())) CineNet.send(p, new CineNet.Clock(s.id, s.tick(), false, false));
-        }
+        for (ServerPlayer p : watchers(s)) CineNet.send(p, new CineNet.Clock(s.id, s.tick(), false, false));
     }
 
     /**
-     * Jumps the scene ahead to {@code tick}: the director's cues between run at once (as a skip runs them), the viewers' clocks are moved.
+     * Jumps the scene ahead to {@code tick}: the director's cues up to it and its own run at once (as a skip runs them), the viewers' clocks are moved.
      * Only forward: what the server did (a boss spawned, a block placed) cannot be undone.
      */
     public static boolean seek(ActiveScene s, int tick) {
@@ -356,7 +364,7 @@ public final class SceneManager {
         tick = Math.min(tick, s.duration());
         if (s.ticker != null) {
             try {
-                for (int u = now + 1; u < tick && !s.stopped; u++) s.ticker.tick(s, u);
+                for (int u = now + 1; u <= tick && !s.stopped; u++) s.ticker.tick(s, u);
             } catch (Throwable e) {
                 CinematicEngine.LOG.error("[cine] scene '{}' failed seeking; ending it", s.key, e);
                 s.stopped = true;
@@ -369,17 +377,15 @@ public final class SceneManager {
 
     private static void clock(ActiveScene s) {
         boolean held = s.paused && s.stepLeft <= 0;
-        for (ServerPlayer p : s.level.players()) {
-            if (s.viewers.contains(p.getUUID())) CineNet.send(p, new CineNet.Clock(s.id, s.tick(), held, false));
-        }
+        for (ServerPlayer p : watchers(s)) CineNet.send(p, new CineNet.Clock(s.id, s.tick(), held, false));
     }
 
     /** Everyone still here holding the key skips; the count is told to the viewers when it changes. */
     private static void checkSkip(ActiveScene s) {
         int ready = 0, total = 0;
         List<UUID> voters = new ArrayList<>();
-        for (ServerPlayer p : s.level.players()) {
-            if (!s.viewers.contains(p.getUUID())) continue;
+        List<ServerPlayer> here = watchers(s);
+        for (ServerPlayer p : here) {
             total++;
             if (s.skipVotes.contains(p.getUUID())) {
                 ready++;
@@ -395,9 +401,7 @@ public final class SceneManager {
         s.lastReady = ready;
         s.lastTotal = total;
         s.lastVoteHash = hash;
-        for (ServerPlayer p : s.level.players()) {
-            if (s.viewers.contains(p.getUUID())) CineNet.send(p, new CineNet.SkipVotes(s.id, voters, total));
-        }
+        for (ServerPlayer p : here) CineNet.send(p, new CineNet.SkipVotes(s.id, voters, total));
     }
 
     /** The rest of the director's cues run at once (a boss is spawned, held, released as it would have been), then the scene ends as if it had run out. */
@@ -415,9 +419,7 @@ public final class SceneManager {
         SCENES.remove(s);
         s.stopped = true;
         freeze(s.level);
-        for (ServerPlayer p : new ArrayList<>(s.level.players())) {
-            if (s.viewers.contains(p.getUUID())) CineNet.send(p, new CineNet.Stop(s.id));
-        }
+        for (ServerPlayer p : watchers(s)) CineNet.send(p, new CineNet.Stop(s.id, s.skip));
         // the stop first, then home: the scene is put away on their screen before their level changes under it
         for (ServerPlayer p : new ArrayList<>(s.level.getServer().getPlayerList().getPlayers())) {
             if (s.ferried.contains(p.getUUID())) Ferry.home(p);

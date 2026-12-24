@@ -46,6 +46,8 @@ public final class SceneSpec {
     boolean ferry;
     @Nullable Vec3 viewPoint;
     final Set<UUID> listed = new HashSet<>();
+    @Nullable com.groid.cine.film.Film film;
+    int subject = -1;
 
     private SceneSpec(ServerLevel level, String key, Vec3 anchor, float yaw, int duration) {
         this.level = level;
@@ -62,6 +64,18 @@ public final class SceneSpec {
     /** Called every server tick of the scene (spawn the boss, hold him, release him on cue). */
     public SceneSpec ticker(@Nullable ActiveScene.Ticker t) {
         ticker = t;
+        return this;
+    }
+
+    /** Who the scene is about, if they are there as it starts (else {@link ActiveScene#setSubject} once they are). */
+    public SceneSpec subject(@Nullable net.minecraft.world.entity.Entity e) {
+        subject = e == null ? -1 : e.getId();
+        return this;
+    }
+
+    /** The film it shows: sent to its viewers, its commands and events run ({@link com.groid.cine.film.Films#spec} makes one of these ready). */
+    public SceneSpec film(com.groid.cine.film.Film f) {
+        film = f;
         return this;
     }
 

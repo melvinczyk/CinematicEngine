@@ -159,7 +159,7 @@ public final class CineClientEvents {
     public static void onRenderLiving(net.minecraftforge.client.event.RenderLivingEvent.Pre<?, ?> event) {
         if (com.groid.cine.fx.Actor.drawing()) return;
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         if (c == null || s == null || !s.hides(c, event.getEntity())) return;
         if (event.getEntity() == Minecraft.getInstance().player && s.showSelf(c)) return;
         event.setCanceled(true);
@@ -200,7 +200,7 @@ public final class CineClientEvents {
 
     private static CineScript.Fog fog(float partial) {
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         return c == null || s == null ? null : s.fog(c, partial);
     }
 
@@ -208,7 +208,7 @@ public final class CineClientEvents {
     public static void onRenderStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         if (c == null || s == null) return;
         var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         CineFx.view(event.getFrustum());
@@ -240,7 +240,7 @@ public final class CineClientEvents {
         Minecraft mc = Minecraft.getInstance();
         if (!CineCamera.isActive() || event.getEntity() != mc.player) return;
         SceneCtx c = ClientScenes.ctx();
-        CineScript s = ClientScenes.script();
+        CineScript s = ClientScenes.guarded();
         if (c != null && s != null && s.showSelf(c)) return;
         event.setCanceled(true);
     }

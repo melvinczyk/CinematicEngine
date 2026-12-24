@@ -1,0 +1,18 @@
+{
+  "about": "A place is shown, and somebody walks into it. The camera on a path of its own, then on the walker: /cine play cinematicengine:example/place",
+  "cast": {
+    "walker": { "entity": "minecraft:wandering_trader", "at": [-6, 0, 0], "face": 0 }
+  },
+  "shots": [
+    { "name": "over the ground", "tags": ["establishing", "travel"], "for": "6s",
+      "path": [
+        { "at": 0, "eye": [16, 12, 9], "look": [0, 0, 1], "lens": 60 },
+        { "at": "3s", "eye": [12, 4, 6], "look": [0, 0, 1.2] },
+        { "at": "6s", "eye": [9, -2, 3], "look": [-3, 0, 1.2], "lens": 50 }
+      ],
+      "do": [ { "fade": "clear", "over": 30 }, { "card": "The Long Road", "small": "Nobody has come this way in years", "at": 40 } ] },
+    { "on": "walker", "size": "wide", "angle": 40, "do": [ { "walk": "walker", "to": [2, 0, 0], "for": "5s" } ] },
+    { "on": "walker", "size": "close", "angle": 25, "for": "3s", "do": [ { "look": "walker", "to": [6, 5, 3], "at": 10 } ] },
+    { "on": "walker", "size": "wide", "angle": 150, "tilt": -8, "move": "rise", "for": "4s", "do": [ { "fade": "black", "at": 50, "over": 30 } ] }
+  ]
+}

@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * operator's scene overlay on or off.
  */
 public final class CineNet {
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(CinematicEngine.id("main"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -33,7 +33,10 @@ public final class CineNet {
 
     public static void register() {
         CHANNEL.registerMessage(0, Start.class, Start::encode, Start::decode, Start::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        CHANNEL.registerMessage(1, Stop.class, (m, b) -> b.writeVarInt(m.id()), b -> new Stop(b.readVarInt()), Stop::handle,
+        CHANNEL.registerMessage(1, Stop.class, (m, b) -> {
+            b.writeVarInt(m.id());
+            b.writeBoolean(m.skipped());
+        }, b -> new Stop(b.readVarInt(), b.readBoolean()), Stop::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(2, Subject.class, (m, b) -> {
             b.writeVarInt(m.id());
@@ -60,6 +63,7 @@ public final class CineNet {
             b.writeBoolean(m.paused());
             b.writeBoolean(m.sync());
         }, b -> new Clock(b.readVarInt(), b.readVarInt(), b.readBoolean(), b.readBoolean()), Clock::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(7, FilmData.class, FilmData::encode, FilmData::decode, FilmData::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(6, Debug.class, (m, b) -> b.writeVarInt(m.mode()), b -> new Debug(b.readVarInt()), Debug::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
@@ -104,9 +108,10 @@ public final class CineNet {
         }
     }
 
-    public record Stop(int id) {
+    /** The scene is over; {@code skipped}: its viewers skipped it (what it was saying and showing is cut off with it). */
+    public record Stop(int id, boolean skipped) {
         void handle(Supplier<NetworkEvent.Context> ctx) {
-            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.stop(id)));
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.stop(id, skipped)));
             ctx.get().setPacketHandled(true);
         }
     }
@@ -126,6 +131,21 @@ public final class CineNet {
     public record SkipVotes(int id, List<UUID> voters, int total) {
         void handle(Supplier<NetworkEvent.Context> ctx) {
             ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.SceneSkip.votes(id, voters, total)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    /** A film's own file, sent before the {@link Start} of the scene that shows it: viewers need no copy, and an edited one is seen at once. */
+    public record FilmData(String key, String json) {
+        void encode(FriendlyByteBuf b) {
+            b.writeUtf(key);
+            b.writeByteArray(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
+        static FilmData decode(FriendlyByteBuf b) { return new FilmData(b.readUtf(), new String(b.readByteArray(), java.nio.charset.StandardCharsets.UTF_8)); }
+
+        void handle(Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.film(key, json)));
             ctx.get().setPacketHandled(true);
         }
     }

@@ -41,10 +41,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Dev tool, off unless the client runs with -Dcine.bench ({@code ./gradlew runEngineClient -Pcinebench}): films a few small scenes in a flat world,
+ * Dev tool, off unless the client runs with -Dcine.bench ({@code ./gradlew runClient -Pcinebench}): films a few small scenes in a flat world,
  * measures what a viewer would feel and logs it ({@code [bench] ...}), then quits. What it measures: how evenly the lens and the roll move from
  * frame to frame, what the engine costs a frame when a shot is walled in, how long after its cue a sound is first heard, and whether picture
- * and sound agree after the game has hung, what a crowd costs when those behind the camera are left out, and how soon a place far away is there.
+ * and sound agree after the game has hung, what a crowd costs when those behind the camera are left out, and how soon a place far away is there. {@code -Pcinebench=films}: {@link FilmBench}.
  */
 @Mod.EventBusSubscriber(modid = CinematicEngine.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class CineBench {
@@ -151,6 +151,10 @@ public final class CineBench {
         var server = mc.getSingleplayerServer();
         if (mc.level == null || mc.player == null || server == null || mc.screen != null && mc.screen.isPauseScreen()) return;
         if (wait-- > 0) return;
+        if (only.equals("films")) {
+            if (FilmBench.tick(mc, server)) mc.stop();
+            return;
+        }
         if (scene == null) {
             // (a name or a few in -Pcinebench=a,b: only those)
             String[] keys = Arrays.stream(new String[]{"bench_zoom", "bench_wall", "bench_sound", "bench_stall", "bench_crowd", "bench_seen", "bench_far", "bench_ready"})

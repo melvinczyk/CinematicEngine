@@ -1,0 +1,147 @@
+package com.groid.cine.film;
+
+import com.groid.cine.scene.VoiceBank;
+
+import javax.imageio.ImageIO;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Stream;
+
+/**
+ * Scene files checked and pictured with no game; run by {@code tools/cine.py}, which says how. It ends with 1 when a film has errors or the critic fails
+ * it, so a script or a build can stop on it.
+ */
+public final class CineTool {
+    private CineTool() {}
+
+    public static void main(String[] args) throws IOException {
+        System.setProperty("java.awt.headless", "true");
+        List<String> a = new ArrayList<>(Arrays.asList(args));
+        String voices = option(a, "--voices"), out = option(a, "--out");
+        if (voices != null) for (String ns : voices.split(",")) VoiceBank.register(ns);
+        boolean brief = a.remove("--brief"), strict = a.remove("--strict");
+        if (a.size() < 2) throw new IllegalArgumentException("cine.py check|frames|new <file>");
+        String what = a.remove(0);
+        System.exit(switch (what) {
+            case "check" -> check(files(a), brief, strict);
+            case "frames" -> frames(files(a), out);
+            case "new" -> make(Path.of(a.get(0)), a.size() > 1 ? a.get(1) : "boss_intro");
+            default -> throw new IllegalArgumentException("no such command: " + what);
+        });
+    }
+
+    private static String option(List<String> a, String name) {
+        int i = a.indexOf(name);
+        if (i < 0) return null;
+        a.remove(i);
+        return a.remove(i);
+    }
+
+    /** The files named, and every scene file in the folders named. */
+    private static List<Path> files(List<String> named) throws IOException {
+        List<Path> l = new ArrayList<>();
+        for (String n : named) {
+            Path p = Path.of(n);
+            if (!Files.isDirectory(p)) {
+                l.add(p);
+                continue;
+            }
+            try (Stream<Path> all = Files.walk(p)) {
+                all.filter(f -> f.toString().endsWith(".json") && f.toString().replace('\\', '/').contains("cine/")).sorted().forEach(l::add);
+            }
+        }
+        if (l.isEmpty()) System.err.println("no scene files there");
+        return l;
+    }
+
+    /** {@code data/<ns>/cine/<path>.json} is {@code ns:path}; a file anywhere else goes by its name. */
+    static String id(Path p) {
+        String s = p.toAbsolutePath().normalize().toString().replace('\\', '/');
+        s = s.substring(0, s.length() - (s.endsWith(".json") ? 5 : 0));
+        int cine = s.lastIndexOf("/cine/"), data = cine < 0 ? -1 : s.lastIndexOf("/data/", cine);
+        return data < 0 ? s.substring(s.lastIndexOf('/') + 1) : s.substring(data + 6, cine) + ":" + s.substring(cine + 6);
+    }
+
+    private static int check(List<Path> files, boolean brief, boolean strict) throws IOException {
+        int bad = files.isEmpty() ? 1 : 0;
+        for (Path p : files) {
+            Film f = Film.read(id(p), Files.readString(p));
+            System.out.printf(Locale.ROOT, "== %s  (%s)%n", f.id, p);
+            for (String s : f.problems()) System.out.println(s);
+            if (!f.ok()) {
+                System.out.println("BROKEN: it cannot be shown until the errors are put right\n");
+                bad = 1;
+                continue;
+            }
+            FilmCheck.Result r = FilmCheck.bare(f);
+            if (!brief) System.out.println(table(f));
+            for (String s : r.lines()) if (!brief || !s.startsWith("NOTE")) System.out.println(s);
+            boolean clean = f.problems().isEmpty() && r.lines().stream().noneMatch(s -> s.startsWith("WARN"));
+            System.out.println((r.passes() ? clean ? "PASS" : "PASS, with warnings" : "FAIL") + "\n");
+            if (!r.passes() || strict && !clean) bad = 1;
+        }
+        return bad;
+    }
+
+    /** The film as it was laid out: every shot, and every cue in it, with their ticks. */
+    static String table(Film f) {
+        StringBuilder b = new StringBuilder(String.format(Locale.ROOT, "%d ticks, %.1f s, %d shots%n", f.length, f.length / 20.0, f.cuts.size()));
+        for (Film.Cut c : f.cuts) {
+            b.append(String.format(Locale.ROOT, "%5d  %-24s %.1f s%n", c.from, c.name, c.ticks() / 20.0));
+            for (Film.Cue q : f.cues) {
+                if (q.at < c.from || q.at >= c.to && (q.at != f.length || c.to != f.length)) continue;
+                String words = q.text != null ? "\"" + FilmReader.plain(q.text) + "\"" : q.id;
+                b.append(String.format(Locale.ROOT, "%5d     %s %s%s%s%n", q.at, q.act.name().toLowerCase(Locale.ROOT), q.who.isEmpty() ? "" : q.who + " ", words, q.ticks > 0 ? " (" + q.ticks + ")" : ""));
+            }
+        }
+        return b.toString();
+    }
+
+    private static int frames(List<Path> files, String out) throws IOException {
+        int bad = files.isEmpty() ? 1 : 0;
+        for (Path p : files) {
+            Film f = Film.read(id(p), Files.readString(p));
+            if (!f.ok()) {
+                System.out.println("== " + f.id);
+                for (String s : f.problems()) System.out.println(s);
+                bad = 1;
+                continue;
+            }
+            // nine shots a sheet: more than that and they are too small to judge
+            Pictures pics = new Pictures(f);
+            int n = f.cuts.size(), sheets = (n + 8) / 9;
+            for (int i = 0; i < sheets; i++) {
+                String name = f.id.replace(':', '_').replace('/', '_') + (sheets > 1 ? "_" + (i + 1) : "") + ".png";
+                Path to = (out == null ? Path.of("build", "cine") : Path.of(out)).resolve(name).toAbsolutePath();
+                Files.createDirectories(to.getParent());
+                ImageIO.write(pics.sheet(i * 9, Math.min(n, i * 9 + 9)), "png", to.toFile());
+                System.out.println(to);
+            }
+        }
+        return bad;
+    }
+
+    private static int make(Path to, String kind) throws IOException {
+        if (Files.exists(to)) {
+            System.err.println(to + " is there already");
+            return 1;
+        }
+        try (InputStream in = CineTool.class.getResourceAsStream("/data/cinematicengine/cine/example/" + kind + ".json")) {
+            if (in == null) {
+                System.err.println("no example \"" + kind + "\": boss_intro, conversation or place");
+                return 1;
+            }
+            if (to.toAbsolutePath().getParent() != null) Files.createDirectories(to.toAbsolutePath().getParent());
+            Files.writeString(to, new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        System.out.println(to + "  (/cine play " + id(to) + ")");
+        return 0;
+    }
+}
