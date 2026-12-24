@@ -55,7 +55,8 @@ public final class ActiveScene {
         this.start = level.getGameTime();
         this.seed = level.random.nextLong();
         this.duration = spec.duration;
-        this.ticker = spec.ticker;
+        this.ticker = spec.film == null ? spec.ticker : com.groid.cine.film.Films.ticker(spec.film, spec.ticker);
+        this.subject = spec.subject;
         this.onEnd = spec.onEnd;
     }
 
@@ -115,7 +116,13 @@ public final class ActiveScene {
         shift -= ticks;
     }
 
-    CineNet.Start startMessage() {
+    /** {@code p} is shown it, from where it is. */
+    void show(ServerPlayer p) {
+        if (spec.film != null) CineNet.send(p, new CineNet.FilmData(key, spec.film.json().toString()));
+        CineNet.send(p, startMessage());
+    }
+
+    private CineNet.Start startMessage() {
         return new CineNet.Start(id, key, subject, anchor, yaw, start, duration, seed, tick(), paused);
     }
 }

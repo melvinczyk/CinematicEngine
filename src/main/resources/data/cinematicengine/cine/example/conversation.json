@@ -1,0 +1,14 @@
+{
+  "about": "Two who talk. It has its own actors, so it plays anywhere: /cine play cinematicengine:example/conversation",
+  "cast": {
+    "smith": { "entity": "minecraft:villager", "name": "The Smith", "color": "#E8C070", "at": [0, -1.4, 0], "face": "raider" },
+    "raider": { "entity": "minecraft:pillager", "name": "The Raider", "color": "#C08080", "at": [0, 5, 0], "face": "smith" }
+  },
+  "shots": [
+    { "on": "smith", "size": "wide", "angle": "front_left", "for": "3s", "do": [ { "walk": "raider", "to": [0, 1.4, 0], "for": "2.5s" } ] },
+    { "on": "smith", "with": "raider", "size": "full", "say": "You came back." },
+    { "on": "raider", "over": "smith", "size": "close", "say": "I said I would. I did not say why." },
+    { "on": "smith", "over": "raider", "size": "medium", "say": [ "Then say it now.", "I have a forge to mind." ] },
+    { "on": "raider", "size": "close", "angle": 30, "tilt": 8, "move": "push_in", "amount": 0.5, "say": "Mind it, then. It is the last one standing." }
+  ]
+}

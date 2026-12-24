@@ -63,6 +63,7 @@ public final class CineNet {
             b.writeBoolean(m.paused());
             b.writeBoolean(m.sync());
         }, b -> new Clock(b.readVarInt(), b.readVarInt(), b.readBoolean(), b.readBoolean()), Clock::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(7, FilmData.class, FilmData::encode, FilmData::decode, FilmData::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(6, Debug.class, (m, b) -> b.writeVarInt(m.mode()), b -> new Debug(b.readVarInt()), Debug::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
@@ -130,6 +131,21 @@ public final class CineNet {
     public record SkipVotes(int id, List<UUID> voters, int total) {
         void handle(Supplier<NetworkEvent.Context> ctx) {
             ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.SceneSkip.votes(id, voters, total)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    /** A film's own file, sent before the {@link Start} of the scene that shows it: viewers need no copy, and an edited one is seen at once. */
+    public record FilmData(String key, String json) {
+        void encode(FriendlyByteBuf b) {
+            b.writeUtf(key);
+            b.writeByteArray(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
+        static FilmData decode(FriendlyByteBuf b) { return new FilmData(b.readUtf(), new String(b.readByteArray(), java.nio.charset.StandardCharsets.UTF_8)); }
+
+        void handle(Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.film(key, json)));
             ctx.get().setPacketHandled(true);
         }
     }

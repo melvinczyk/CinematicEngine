@@ -1,0 +1,26 @@
+{
+  "about": "A boss wakes. Start it on him: /cine play cinematicengine:example/boss_intro on <entity>. Copy it: python3 tools/cine.py new <file> boss_intro",
+  "cast": {
+    "boss": { "is": "subject", "name": "The Gate Warden", "color": "#FFB040", "height": 2.7, "width": 1.4 }
+  },
+  "shots": [
+    { "on": "boss", "size": "establishing", "angle": "front_left", "tilt": -12, "move": "push_in", "for": "5s",
+      "do": [
+        { "fade": "clear", "over": "1.5s" },
+        { "card": "The Old Gate", "small": "Third watch", "at": 20 },
+        { "loop": "minecraft:ambient.basalt_deltas.loop", "volume": 0.6, "pitch": 0.6, "for": "14s", "in": "2s", "out": "3s" },
+        { "vignette": 0.4, "over": "2s" }
+      ] },
+    { "on": "boss", "size": "extreme", "angle": -18, "move": "push_in", "amount": 0.4, "for": "2.5s",
+      "do": [ { "sound": "minecraft:entity.warden.heartbeat", "at": 8 }, { "sound": "minecraft:entity.warden.heartbeat", "at": 30, "volume": 1.2 } ] },
+    { "on": "boss", "size": "medium", "angle": -20, "tilt": 14, "say": "Who comes to my gate?" },
+    { "on": "boss", "size": "full", "angle": -65, "tilt": 20, "move": "orbit_left", "amount": 0.7, "for": "5.5s",
+      "do": [
+        { "sound": "minecraft:entity.ravager.roar", "at": 6, "pitch": 0.6, "volume": 2 },
+        { "shake": 0.7, "at": 6, "for": 30 },
+        { "particles": "minecraft:campfire_cosy_smoke", "where": "boss.feet", "at": 6, "count": 12, "spread": 1.2, "for": 16, "every": 4 },
+        { "title": "The Gate Warden", "under": "He has not slept", "at": 20 }
+      ] }
+  ],
+  "cues": [ { "vignette": 0, "at": "end" } ]
+}

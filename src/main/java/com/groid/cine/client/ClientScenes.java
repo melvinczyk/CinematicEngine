@@ -31,6 +31,13 @@ public final class ClientScenes {
         SCRIPTS.put(key, script);
     }
 
+    /** A film the server is about to show ({@link com.groid.cine.film.Films}). */
+    public static void film(String key, String json) {
+        var film = com.groid.cine.film.Film.read(key, json);
+        if (!film.ok()) CinematicEngine.LOG.error("[cine] film '{}' cannot be shown here: {}", key, String.join("; ", film.problems()));
+        else register(key, () -> new com.groid.cine.film.FilmScript(film));
+    }
+
     /** Scenes whose key passes {@code keys} silence the world's own sounds while they play. */
     public static void hush(Predicate<String> keys) {
         HUSHED.add(keys);

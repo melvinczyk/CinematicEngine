@@ -59,8 +59,8 @@ public final class CineHud {
         CineDebug.note("title " + t.main().getString());
     }
 
-    /** The subtitle in the lower bar for {@code ticks}. */
-    public static void say(Component who, int color, Component text, int ticks) {
+    /** The subtitle in the lower bar for {@code ticks}; {@code who} null: nobody's (a narrator). */
+    public static void say(@Nullable Component who, int color, Component text, int ticks) {
         speaker = who;
         speakerColor = color;
         line = text;

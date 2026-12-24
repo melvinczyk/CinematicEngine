@@ -174,7 +174,7 @@ public final class SceneManager {
             s.ferried.add(p.getUUID());
         }
         s.viewers.add(p.getUUID());
-        CineNet.send(p, s.startMessage());
+        s.show(p);
         return true;
     }
 
@@ -220,7 +220,7 @@ public final class SceneManager {
                 s.ferried.add(p.getUUID());
             }
             s.viewers.add(p.getUUID());
-            CineNet.send(p, s.startMessage());
+            s.show(p);
         }
         // and those following a viewer, from where it is
         for (UUID id : new ArrayList<>(s.viewers)) {
@@ -229,7 +229,7 @@ public final class SceneManager {
             for (ServerPlayer f : followers.apply(v)) {
                 if (s.viewers.contains(f.getUUID()) || watched(f) != null) continue;
                 s.viewers.add(f.getUUID());
-                CineNet.send(f, s.startMessage());
+                s.show(f);
             }
         }
     }

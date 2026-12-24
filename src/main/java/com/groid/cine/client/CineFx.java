@@ -55,6 +55,26 @@ public final class CineFx {
         flashDecay = decay;
     }
 
+    /** Held for this tick at exactly what {@link #hold} was given, not eased to it. */
+    private static boolean held;
+
+    /**
+     * What is on the screen this tick, exactly (a script that works its fades and washes out from the clock, told every tick): how black it is, the wash
+     * and how strong, the dark edge. {@code now}: from this very frame, with nothing to ease from (the scene's first tick).
+     */
+    public static void hold(float black, int rgb, float wash, float edge, boolean now) {
+        fadeTarget = black;
+        fadeSpeed = 1;
+        tintColor = rgb;
+        tintTarget = wash;
+        vignetteTarget = edge;
+        held = true;
+        if (!now) return;
+        fade = black;
+        tint = wash;
+        vignette = edge;
+    }
+
     /** Fade towards black (1) or back (0), {@code speed} a tick. */
     public static void fade(float target, float speed) {
         fadeTarget = target;
@@ -80,7 +100,7 @@ public final class CineFx {
     /** The scene is over: what it held on the screen is let go (a black that was lifting slowly lifts in a second or so: the player has their eyes back). */
     static void over() {
         tintTarget = vignetteTarget = fadeTarget = 0;
-        fadeSpeed = Math.max(fadeSpeed, 0.03F);
+        fadeSpeed = Mth.clamp(fadeSpeed, 0.03F, 0.2F);
         blurWant = 0;
     }
 
@@ -95,9 +115,10 @@ public final class CineFx {
         fade = fade < fadeTarget ? Math.min(fadeTarget, fade + fadeSpeed) : Math.max(fadeTarget, fade - fadeSpeed);
         tintO = tint;
         tint += (tintTarget - tint) * 0.15F;
-        if (Math.abs(tint - tintTarget) < 0.003F) tint = tintTarget;
+        if (held || Math.abs(tint - tintTarget) < 0.003F) tint = tintTarget;
         vignetteO = vignette;
-        vignette += (vignetteTarget - vignette) * 0.1F;
+        vignette = held ? vignetteTarget : vignette + (vignetteTarget - vignette) * 0.1F;
+        held = false;
         if (!ClientScenes.running()) {
             tintTarget = 0;
             vignetteTarget = 0;
