@@ -41,14 +41,20 @@ go through all of it. A PASS says it ran; only the pairs say it is the same scen
 | The viewer is a black shape | Lit by where they really stand: take the light at their mark |
 | Actors on the wrong mark | Their own AI or "go home" code puts them back each tick |
 | An animation starts late | The animation library starts a clip only when the entity is drawn: draw the cast all through the scene |
+| Every clip a few ticks behind the camera and the sounds | The library blends into a clip before it starts it: let a late clip run faster until it is on the scene's clock |
 | A pose leaks from one actor to the next | Bones without a key keep their last value: key every bone in every clip, or reset it |
 | Turned late, walking sideways | Position packets restart the vanilla turn: set the turn on the client |
+| A turn right, but some ticks after its cut | Sent by the server and eased in: read it off the scene's clock on the client |
 | Every tilt leans the other way | Rolling the picture and rolling the camera have opposite signs |
 | Sides of faces brown by day | Vanilla lights come from above: the lamp by the camera, on everybody in the shot |
 | Petals, blood, thin or many-angled props brown or black | The same two lights, and a flat sheet's far side: put the preview's own shade in the vertex colour (by the side that is seen), with a normal the lights fall full on |
 | Things on the floor dark from some angles | Normals of the unseen side, or in world space: view space, flipped to the side that is seen |
 | Glows half as bright | Fog fades them, one side is culled, the falloff is not the preview's |
 | Light hidden behind something solid | Drawn before it: solid first, then smoke, then light |
+| Round shadows with nobody over them | Whoever is kept out of a shot still casts the game's blob: switch the shadow off with them |
+| A blank or half-blocked shot, a glow in the dark | Something the fight left on the set (a vehicle, a prop) stands in it, or the camera is inside it: keep all but the cast out of the picture |
+| Flat wings, capes, leaves dull from the front | Both sides of the sheet have one normal: turn it to the eye |
+| White flakes, steam, sparks over a face | The fight's own "cannot be hurt" or idle particles: off in every scene |
 | People gone behind a glow | The glow wrote depth |
 | Day and night late | Eased towards a value each tick: in a scene take the value itself |
 | Blur weaker or stronger | Radius in pixels: scale it by the picture's height |
