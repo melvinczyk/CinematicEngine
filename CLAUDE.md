@@ -5,6 +5,9 @@ Papon (`../Papon`, optional) take its jar from their `libs/`. It knows nothing o
 
 ## Making a scene (in any mod or datapack)
 
+**Use the `filming-cutscenes` skill** (`skills/filming-cutscenes/`): the order of work, what makes a scene land (pace, acting, voices, music, crowds, light), and every way
+the game has differed from its preview. On a new machine: `ln -s "$PWD/skills/filming-cutscenes" ~/.claude/skills/`. A lesson that holds for any project goes there; a project's own stays in it.
+
 1. Read `docs/SCENE_FILES.md`. Write a **film** (JSON, or `Film.of` in Java), not a `CineScript`, unless it needs something a film has no field for.
 2. `python3 tools/cine.py new <file> [boss_intro|conversation|place]`, then edit.
 3. `python3 tools/cine.py check <file>`: put right every ERROR and FAIL (each names its field), then the WARNs. About a second a run.
