@@ -45,6 +45,7 @@ go through all of it. A PASS says it ran; only the pairs say it is the same scen
 | Turned late, walking sideways | Position packets restart the vanilla turn: set the turn on the client |
 | Every tilt leans the other way | Rolling the picture and rolling the camera have opposite signs |
 | Sides of faces brown by day | Vanilla lights come from above: the lamp by the camera, on everybody in the shot |
+| Petals, blood, thin or many-angled props brown or black | The same two lights, and a flat sheet's far side: put the preview's own shade in the vertex colour (by the side that is seen), with a normal the lights fall full on |
 | Things on the floor dark from some angles | Normals of the unseen side, or in world space: view space, flipped to the side that is seen |
 | Glows half as bright | Fog fades them, one side is culled, the falloff is not the preview's |
 | Light hidden behind something solid | Drawn before it: solid first, then smoke, then light |
