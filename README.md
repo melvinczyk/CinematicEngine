@@ -19,5 +19,6 @@ Cutscenes for Minecraft Forge 1.20.1: write a scene as one JSON file (or in Java
 - [Scene files](docs/SCENE_FILES.md): every field, the commands, the checker. Start here.
 - [The engine](docs/CINEMATIC_ENGINE.md): scenes in Java, sound, audiences, debugging.
 - [Directing](docs/DIRECTING.md): how to make a scene good, and the rules the checker holds it to.
+- [Filming cutscenes](skills/filming-cutscenes/SKILL.md): the whole way of working, as a Claude skill: beats, preview, checks, the game.
 
 Build: `./gradlew build` (Java 17). `./gradlew install` also puts the jar in the `libs/` of the mods checked out beside it.

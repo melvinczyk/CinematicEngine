@@ -5,6 +5,8 @@ How to make a scene that is not stiff, bland or boring, and how the engine's sim
 critic cannot see (marked **[craft]**). The numbers are where the critic draws its lines; a scene may break any of them on purpose by
 saying so (`Take.tags`: `"break:<rule id>"`).
 
+What no checker sees (pace, acting, voices, music, sound, crowds, light) is in `../skills/filming-cutscenes/references/craft.md`.
+
 Sources are at the end. Where they disagree, the choice made here is the one that suits short, comic, game-engine scenes.
 
 ## 1. What a shot is for
