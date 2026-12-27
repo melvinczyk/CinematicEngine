@@ -154,6 +154,18 @@ public final class Film {
     /** How long it runs, in ticks. */
     public int length() { return length; }
 
+    /** The tick the shot of this name begins at: what a mod draws or does in it hangs on the film's own clock. */
+    public int shot(String name) {
+        for (Cut c : cuts) if (c.name.equals(name)) return c.from;
+        throw new IllegalArgumentException("film '" + id + "' has no shot \"" + name + "\"");
+    }
+
+    /** The tick the recorded line {@code "bank.line"} begins at. */
+    public int line(String voice) {
+        for (Cue c : cues) if (c.act == Act.SAY && c.id.equals(voice)) return c.at;
+        throw new IllegalArgumentException("film '" + id + "' has no line \"" + voice + "\"");
+    }
+
     /** It can be shown: nothing in it is wrong enough to stop it. */
     public boolean ok() { return problems.stream().noneMatch(Node.Problem::error); }
 

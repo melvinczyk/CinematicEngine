@@ -27,11 +27,12 @@ public final class CineTool {
         String voices = option(a, "--voices"), out = option(a, "--out");
         if (voices != null) for (String ns : voices.split(",")) VoiceBank.register(ns);
         boolean brief = a.remove("--brief"), strict = a.remove("--strict");
-        if (a.size() < 2) throw new IllegalArgumentException("cine.py check|frames|new <file>");
+        if (a.size() < 2) throw new IllegalArgumentException("cine.py check|frames|track|new <file>");
         String what = a.remove(0);
         System.exit(switch (what) {
             case "check" -> check(files(a), brief, strict);
             case "frames" -> frames(files(a), out);
+            case "track" -> track(files(a), out);
             case "new" -> make(Path.of(a.get(0)), a.size() > 1 ? a.get(1) : "boss_intro");
             default -> throw new IllegalArgumentException("no such command: " + what);
         });
@@ -126,6 +127,89 @@ public final class CineTool {
             }
         }
         return bad;
+    }
+
+    /**
+     * A film as numbers, for a drawer of a mod's own (its models, its set, its sounds): every tick's camera, everybody's place, the washes, and the shots and
+     * cues. Written beside the pictures as {@code <film>.track.json}.
+     */
+    private static int track(List<Path> files, String out) throws IOException {
+        int bad = files.isEmpty() ? 1 : 0;
+        for (Path p : files) {
+            Film f = Film.read(id(p), Files.readString(p));
+            if (!f.ok()) {
+                System.out.println("== " + f.id);
+                for (String s : f.problems()) System.out.println(s);
+                bad = 1;
+                continue;
+            }
+            Staging s = FilmCheck.staging(f);
+            com.google.gson.JsonObject root = new com.google.gson.JsonObject();
+            root.addProperty("id", f.id);
+            root.addProperty("length", f.length);
+            root.add("anchor", vec(s.stage.anchor()));
+            root.addProperty("yaw", s.stage.yaw());
+            com.google.gson.JsonArray shots = new com.google.gson.JsonArray(), cues = new com.google.gson.JsonArray(), ticks = new com.google.gson.JsonArray();
+            for (Film.Cut c : f.cuts) {
+                com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+                o.addProperty("name", c.name);
+                o.addProperty("from", c.from);
+                o.addProperty("to", c.to);
+                shots.add(o);
+            }
+            for (Film.Cue q : f.cues) {
+                com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+                o.addProperty("act", q.act.name().toLowerCase(Locale.ROOT));
+                o.addProperty("at", q.at);
+                o.addProperty("ticks", q.ticks);
+                o.addProperty("id", q.id);
+                o.addProperty("who", q.who);
+                o.addProperty("amount", q.amount);
+                o.addProperty("pitch", q.pitch);
+                o.addProperty("color", q.color);
+                if (q.text != null) o.add("text", q.text);
+                if (q.small != null) o.add("small", q.small);
+                if (q.where != null) o.add("where", vec(s.place(q.where, q.at, "eyes")));
+                cues.add(o);
+            }
+            for (int t = 0; t < f.length; t++) {
+                com.groid.cine.sim.View v = com.groid.cine.sim.View.of(s.camera(t, false));
+                com.google.gson.JsonObject o = new com.google.gson.JsonObject(), cast = new com.google.gson.JsonObject();
+                o.add("eye", vec(v.eye()));
+                o.add("f", vec(v.f()));
+                o.add("r", vec(v.r()));
+                o.add("u", vec(v.u()));
+                o.addProperty("fov", s.camera(t, false).fov());
+                o.addProperty("black", f.black(t));
+                o.addProperty("tint", f.tint(t));
+                o.addProperty("tintColor", f.tintColor(t));
+                o.addProperty("vignette", f.vignette(t));
+                for (Film.Role r : f.cast.values()) {
+                    Stage.Body b = s.body(r.name, t);
+                    if (b == null || r.kind == Film.Kind.ACTOR && !s.shown(r.name, t)) continue;
+                    com.google.gson.JsonObject w = new com.google.gson.JsonObject();
+                    w.add("at", vec(b.feet()));
+                    w.addProperty("yaw", b.yaw());
+                    cast.add(r.name, w);
+                }
+                o.add("cast", cast);
+                ticks.add(o);
+            }
+            root.add("shots", shots);
+            root.add("cues", cues);
+            root.add("ticks", ticks);
+            Path to = (out == null ? Path.of("build", "cine") : Path.of(out)).resolve(f.id.replace(':', '_').replace('/', '_') + ".track.json").toAbsolutePath();
+            Files.createDirectories(to.getParent());
+            Files.writeString(to, root.toString());
+            System.out.println(to);
+        }
+        return bad;
+    }
+
+    private static com.google.gson.JsonArray vec(net.minecraft.world.phys.Vec3 v) {
+        com.google.gson.JsonArray a = new com.google.gson.JsonArray();
+        for (double d : new double[]{v.x, v.y, v.z}) a.add(Math.round(d * 1e5) / 1e5);
+        return a;
     }
 
     private static int make(Path to, String kind) throws IOException {

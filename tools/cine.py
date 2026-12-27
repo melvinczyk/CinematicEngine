@@ -4,6 +4,7 @@
   cine.py check  <file or folder>...   what is wrong with them, and which field puts it right
                  --brief               findings only;  --strict: warnings fail it too
   cine.py frames <file or folder>...   a picture of every shot (its start, middle and end); --out DIR (default build/cine)
+  cine.py track  <file or folder>...   every tick's camera, places and cues as JSON, for a mod's own drawer; --out DIR
   cine.py new    <file> [example]      starts one from an example: boss_intro (default), conversation, place
 
 Recorded lines ("voice") take their lengths from the voice banks beside the file (.../resources/assets/<ns>/voice); --assets DIR adds another
@@ -43,7 +44,7 @@ def classpath(env):
 
 def main():
     args = sys.argv[1:]
-    if len(args) < 2 or args[0] not in ("check", "frames", "new"):
+    if len(args) < 2 or args[0] not in ("check", "frames", "track", "new"):
         sys.exit(__doc__)
     roots = []
     while "--assets" in args:

@@ -172,6 +172,12 @@ Films.spec(level, "mymod:golem_wakes", pos, yaw, golem).ticker(...).onEnd(this::
 `onEnd` always runs, a skip, a broken film and a stopping server included. For what a film cannot do (an effect of your own, a set piece), hang it on an
 `event`, or write a `CineScript` or `Storyboard` (docs/CINEMATIC_ENGINE.md).
 
+## A film's clock, and a drawer of your own
+
+A `CineScript` that draws a film's set pieces asks it for its times: `film.shot("name")` and `film.line("bank.line")` are the ticks they begin at.
+`python3 tools/cine.py track <file>` writes every tick's camera, places, washes and cues as JSON (`build/cine/<film>.track.json`), for a mod's own preview with
+its real models, set and sounds. Groid World's: `GroidWorld/tools/film_preview.py`.
+
 ## What the checker does
 
 It films the scene on a bare floor and has the critic look at every half tick: is the subject in the frame, is anything in front of them, do cuts jump, do
