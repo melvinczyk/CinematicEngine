@@ -23,7 +23,13 @@ import java.util.Set;
 /** Reads a scene file into a {@link Film}, laying its shots and lines end to end, and says everything that is wrong with it. */
 final class FilmReader {
     static final Map<String, Double> ANGLES = new LinkedHashMap<>();
-    static final List<String> MOVES = List.of("still", "push_in", "pull_out", "orbit_left", "orbit_right", "rise", "sink", "truck_left", "truck_right", "zoom_in", "zoom_out", "dolly_zoom");
+    static final List<String> MOVES = List.of("still", "push_in", "pull_out", "orbit_left", "orbit_right", "rise", "sink", "truck_left", "truck_right", "zoom_in", "zoom_out", "dolly_zoom",
+            "crane_up", "crane_down", "spiral_in", "spiral_out", "reveal_left", "reveal_right", "whip_left", "whip_right");
+    /** Shots with a name of their own: what each says for the fields a shot leaves unsaid. */
+    static final Map<String, JsonObject> STYLES = new LinkedHashMap<>();
+    /** The moments a live scene sees by itself, and how much each matters. */
+    static final Map<String, Integer> MOMENTS = new LinkedHashMap<>();
+    static final List<String> REHEARSALS = List.of("fight", "duel", "talk", "arrive", "chase");
     static final Map<String, Take.Size> SIZES = new LinkedHashMap<>();
     static final Map<String, Double> SIDES = Map.of("left", -0.33, "right", 0.33, "center", 0.0, "centre", 0.0);
     private static final List<String> EASES = new ArrayList<>();
@@ -44,7 +50,28 @@ final class FilmReader {
         for (Ease e : Ease.values()) if (e != Ease.HOLD && e != Ease.SPLINE) EASES.add(e.name().toLowerCase(Locale.ROOT));
         for (Film.Act a : Film.Act.values()) ACTS.put(a.name().toLowerCase(Locale.ROOT), a);
         ACTS.put("voice", Film.Act.SAY);
+        style("chase", "{'size':'full','angle':168,'tilt':-10,'lens':62,'follow':true,'handheld':0.06,'place':'center'}");
+        style("lead", "{'size':'medium','angle':18,'tilt':3,'lens':50,'follow':true,'handheld':0.05}");
+        style("profile", "{'size':'full','angle':90,'lens':34}");
+        style("hero", "{'size':'full','angle':28,'tilt':24,'lens':40,'move':'push_in','amount':0.5}");
+        style("loom", "{'size':'close','angle':16,'tilt':30,'lens':68}");
+        style("small", "{'size':'full','angle':30,'tilt':-38,'lens':42}");
+        style("overhead", "{'size':'wide','angle':0,'tilt':-78,'lens':48,'place':'center','move':'spiral_out','amount':0.35}");
+        style("dutch", "{'size':'medium','angle':34,'tilt':12,'roll':11,'tags':['dutch']}");
+        style("portrait", "{'size':'close','angle':24,'lens':22,'move':'push_in','amount':0.35}");
+        style("reveal", "{'size':'medium','angle':24,'move':'reveal_left'}");
+        style("epic", "{'size':'establishing','angle':150,'tilt':-14,'lens':58,'move':'crane_up','amount':0.6}");
+        style("showdown", "{'size':'full','lens':26,'tilt':5,'move':'push_in','amount':0.4}");
+        Object[] m = {"start", 7, "end", 9, "death", 10, "low", 6, "speaks", 5, "hurt", 4, "leap", 3, "near", 3, "strike", 2, "apart", 2, "calm", 1};
+        for (int i = 0; i < m.length; i += 2) MOMENTS.put((String) m[i], (Integer) m[i + 1]);
     }
+
+    private static void style(String name, String fields) {
+        STYLES.put(name, com.google.gson.JsonParser.parseString(fields.replace('\'', '"')).getAsJsonObject());
+    }
+
+    /** How much a moment matters: one a mod tells of, nearly as much as a death. */
+    static int rank(String moment) { return MOMENTS.getOrDefault(moment, 8); }
 
     /** Ticks between one line and the next, before the first, and after the last. */
     private static final int BREATH = 8, LEAD = 6, TAIL = 14;
@@ -55,6 +82,7 @@ final class FilmReader {
     private final Map<String, Film.Role> cast = new LinkedHashMap<>();
     private final List<Film.Cut> cuts = new ArrayList<>();
     private final List<Film.Cue> cues = new ArrayList<>();
+    @Nullable private Film.Live live;
 
     FilmReader(String id, JsonObject json) {
         this.id = id;
@@ -65,15 +93,28 @@ final class FilmReader {
         Film f = new Film(id, root.o, problems, cast, cuts, cues);
         root.str("about", null);
         cast();
+        live();
+        f.live = live;
         List<Node> shots = root.list("shots");
         if (!root.has("shots")) root.error("shots", "a scene needs a list of shots");
         else if (shots.isEmpty()) root.error("shots", "there are none");
         int t = 0;
-        for (int i = 0; i < shots.size(); i++) t = shot(shots.get(i), i, t);
+        for (int i = 0; i < shots.size(); i++) t = shot(shots.get(i), i, live != null ? 0 : t);
+        if (live != null) {
+            live.pool = new ArrayList<>(cuts);
+            cuts.clear();
+            t = live.most;
+            if (!live.pool.isEmpty() && live.pool.stream().allMatch(c -> !c.when.isEmpty() || c.once || c.replay > 0))
+                root.error("shots", "every shot waits for something: a live scene needs one or two with no \"when\" (nor \"once\"), for the time between");
+        }
         f.length = t;
         for (Node n : root.list("cues")) {
             Film.Cue c = cue(n, "");
             if (c == null) continue;
+            if (live != null && c.at < 0) {
+                live.ending.add(c);
+                continue;
+            }
             if (c.at < 0) c.at += t;
             if (c.at < 0 || c.at > t) n.error("at", "is outside the scene, which runs " + t + " ticks");
             cues.add(c);
@@ -87,12 +128,13 @@ final class FilmReader {
         if (root.has("ferry")) f.ferry = root.flag("ferry", false);
         boolean actors = cast.values().stream().anyMatch(r -> r.kind == Film.Kind.ACTOR);
         f.hideMobs = root.flag("hide_mobs", actors);
-        boolean seen = false;
+        boolean seen = live != null && live.play;
+        if (live != null) for (Film.Role r : cast.values()) seen |= r.kind == Film.Kind.VIEWER;
         for (Film.Cut c : cuts) for (String s : new String[]{c.on, c.with, c.over}) seen |= s != null && cast.containsKey(s) && cast.get(s).kind == Film.Kind.VIEWER;
         f.showViewer = root.flag("show_viewer", seen);
         f.quiet = root.flag("quiet", false);
         f.music = root.flag("music", false);
-        f.skippable = root.flag("skippable", true);
+        f.skippable = root.flag("skippable", live == null || !live.play);
         for (Node n : root.list("set")) {
             JsonElement b = n.get("box");
             double[] v = new double[6];
@@ -127,15 +169,19 @@ final class FilmReader {
     }
 
     private void role(Node n, Film.Role r) {
-        String is = n.word("is", null, List.of("subject", "viewer"));
+        String is = n.word("is", null, List.of("subject", "viewer", "player", "given"));
         String near = n.str("nearest", null);
         r.entity = n.str("entity", near);
         r.player = n.str("player", null);
         int ways = (is != null ? 1 : 0) + (near != null ? 1 : 0) + (near == null && r.entity != null ? 1 : 0) + (r.player != null ? 1 : 0);
-        if (ways != 1) n.error("", "who is \"" + r.name + "\"? Give one of: \"is\": \"subject\" (the mob the scene is started on), \"is\": \"viewer\" (whoever watches), "
+        if (ways != 1) n.error("", "who is \"" + r.name + "\"? Give one of: \"is\": \"subject\" (the mob the scene is started on), \"is\": \"viewer\" (whoever watches), \"is\": \"player\" (a real player, named as it starts), \"is\": \"given\" (anybody real, named as it starts), "
                 + "\"entity\": \"minecraft:iron_golem\" (an actor made for the scene), \"player\": name (an actor from a registered cast), \"nearest\": mob id (a real one near the anchor)");
-        r.kind = is != null ? is.equals("subject") ? Film.Kind.SUBJECT : Film.Kind.VIEWER : near != null ? Film.Kind.NEAREST : Film.Kind.ACTOR;
+        r.kind = is != null ? is.equals("subject") ? Film.Kind.SUBJECT : is.equals("viewer") ? Film.Kind.VIEWER : Film.Kind.GIVEN : near != null ? Film.Kind.NEAREST : Film.Kind.ACTOR;
         if (r.entity != null && !r.entity.matches("([a-z0-9_.-]+:)?[a-z0-9_./-]+")) n.error(near != null ? "nearest" : "entity", "\"" + r.entity + "\" is not an id like \"minecraft:iron_golem\"");
+        if (r.kind == Film.Kind.GIVEN) {
+            r.person = is.equals("player");
+            r.optional = n.flag("optional", false);
+        }
         boolean viewer = r.kind == Film.Kind.VIEWER;
         // a real body is where it is: these say where the checker should take it to be
         r.at = viewer ? Place.at(5, 0, 0) : Place.at(0, 0, 0);
@@ -181,12 +227,118 @@ final class FilmReader {
 
     // ------------------------------------------------------------------ the shots
 
+    /** The shot with what its style says for the fields it leaves unsaid. */
+    private Node styled(Node n) {
+        String s = n.word("style", null, STYLES.keySet());
+        if (s == null) return n;
+        JsonObject o = new JsonObject();
+        for (var e : n.o.entrySet()) o.add(e.getKey(), e.getValue());
+        for (var e : STYLES.get(s).entrySet()) {
+            boolean moved = (e.getKey().equals("move") || e.getKey().equals("amount")) && (o.has("to") || e.getKey().equals("amount") && n.o.has("move"));
+            // two or more across: the side is worked out from where they stand
+            boolean sided = e.getKey().equals("angle") && (o.has("with") || o.has("over"));
+            if (!o.has(e.getKey()) && !moved && !sided) o.add(e.getKey(), e.getValue());
+        }
+        for (String k : new String[]{"eye", "path", "pov"}) if (n.o.has(k)) n.error("style", "is for a composed shot: this one's camera is placed by its \"" + k + "\"");
+        Node m = new Node(o, n.path, problems);
+        m.get("style");
+        return m;
+    }
+
+    /** One other, a list of them, or {@code "all"} the rest of the cast. */
+    private void with(Node n, Film.Cut c) {
+        JsonElement w = n.get("with");
+        if (w == null) return;
+        List<String> who = new ArrayList<>();
+        if (w instanceof JsonPrimitive p && p.isString() && p.getAsString().equals("all") && !cast.containsKey("all")) {
+            for (String s : cast.keySet()) if (!s.equals(c.on)) who.add(s);
+            if (who.isEmpty()) n.error("with", "there is nobody else in the cast");
+        } else if (w instanceof JsonArray a) {
+            for (JsonElement e : a) {
+                String s = e instanceof JsonPrimitive p && p.isString() ? p.getAsString() : e.toString();
+                if (cast.containsKey(s)) who.add(s);
+                else n.error("with", "nobody in the cast is called \"" + s + "\"" + Node.hint(s, cast.keySet()));
+            }
+        } else {
+            String s = member(n, "with");
+            if (s != null) who.add(s);
+        }
+        who.remove(c.on);
+        if (who.isEmpty()) return;
+        c.with = who.get(0);
+        // a part that may be empty makes it a group: whoever is there is framed
+        if (who.size() > 1 || cast.get(c.with).optional) c.also = who.size() > 1 ? who.subList(1, who.size()) : List.of(c.with);
+    }
+
+    // ------------------------------------------------------------------ a live scene
+
+    private void live() {
+        Node n = root.child("live");
+        if (n == null) return;
+        live = new Film.Live();
+        live.play = "play".equals(n.word("control", "watch", List.of("watch", "play")));
+        live.signals = new LinkedHashSet<>();
+        if (n.get("signals") instanceof JsonArray a) for (JsonElement e : a) live.signals.add(e.getAsString());
+        else if (n.has("signals")) n.error("signals", "wants a list of names: [\"phase\"]");
+        live.until = when(n, "until");
+        live.calm = n.time("calm", 60, 5);
+        live.least = n.time("at_least", 60, 1);
+        live.most = n.time("at_most", 400, 20);
+        live.linger = n.time("linger", 30, 0);
+        live.chat = n.flag("chat", false);
+        live.rehearse = n.word("rehearse", null, REHEARSALS);
+        if (live.least + live.linger > live.most) n.error("at_most", "is shorter than \"at_least\" and \"linger\" together (" + (live.least + live.linger) + " ticks)");
+        for (Film.Role r : cast.values()) if (r.kind == Film.Kind.ACTOR)
+            problems.add(new Node.Problem(true, "cast." + r.name, "a live scene is of real bodies: \"is\": \"subject\", \"viewer\", \"player\" or \"given\", or \"nearest\" (an actor does only what a script says)"));
+        if (cast.isEmpty()) root.error("cast", "a live scene needs somebody to film");
+        n.done();
+    }
+
+    private List<Film.Moment> when(Node n, String key) {
+        JsonElement w = n.get(key);
+        if (w == null) return List.of();
+        JsonArray a = new JsonArray();
+        if (w instanceof JsonArray l) a = l;
+        else a.add(w);
+        List<Film.Moment> out = new ArrayList<>();
+        for (JsonElement e : a) {
+            if (!(e instanceof JsonPrimitive p) || !p.isString()) {
+                n.error(key, "wants a moment (\"hurt\", \"death:boss\") or a list of them, not " + e);
+                continue;
+            }
+            String s = p.getAsString(), what = s.contains(":") ? s.substring(0, s.indexOf(':')) : s, who = s.contains(":") ? s.substring(s.indexOf(':') + 1) : null;
+            if (!MOMENTS.containsKey(what) && !live.signals.contains(what))
+                n.error(key, "\"" + what + "\" is no moment the engine sees" + Node.hint(what, MOMENTS.keySet()) + ": " + String.join(", ", MOMENTS.keySet()) + ". One that a mod or a command tells of goes in \"live\": {\"signals\": [\"" + what + "\"]}");
+            if (who != null && !cast.containsKey(who)) n.error(key, "nobody in the cast is called \"" + who + "\"" + Node.hint(who, cast.keySet()));
+            out.add(new Film.Moment(what, who));
+        }
+        return out;
+    }
+
+    /** What the director needs to know of a shot. */
+    private void moments(Node n, Film.Cut c, List<Film.Cue> mine, @Nullable Take.Size size, int talk, int ticks) {
+        c.when = when(n, "when");
+        c.cues = mine;
+        c.weight = n.num("weight", 1, 0, 10);
+        c.once = n.flag("once", false);
+        c.replay = n.time("replay", 0, 2);
+        c.speed = n.num("speed", c.replay > 0 ? 0.4 : 1, 0.05, 1);
+        if (c.replay == 0 && n.has("speed")) n.error("speed", "what is happening now cannot be slowed: give the shot a \"replay\", which shows it again");
+        if (c.replay > 100) n.error("replay", "no more than five seconds are kept");
+        if (c.replay > 0 && c.when.isEmpty()) n.error("replay", "of what? Give it a \"when\"");
+        if (c.replay > 0 && c.blend > 0) n.error("blend", "a replay is cut to: it is another time");
+        if (c.replay > 0 && live.play) n.error("replay", "the players are playing (\"control\": \"play\"): they must see what is happening now");
+        int least = (int) Math.round((size == null ? 1.5 : size.shortest) * 25);
+        c.least = Math.min(ticks, n.time("least", Math.max(least, talk), 1));
+    }
+
     /** Reads a shot that starts at {@code from}; gives the tick it ends on. */
-    private int shot(Node n, int index, int from) {
+    private int shot(Node given0, int index, int from) {
+        Node n = styled(given0);
         Film.Cut c = new Film.Cut();
         c.from = from;
         c.on = member(n, "on");
-        c.with = member(n, "with");
+        with(n, c);
         c.over = member(n, "over");
         c.pov = member(n, "pov");
         c.name = n.str("name", null);
@@ -211,6 +363,8 @@ final class FilmReader {
         c.blend = n.time("blend", 0, 1);
         if (index == 0 && c.blend > 0) n.error("blend", "the first shot has none before it to ease out of");
         c.free = n.flag("free", false);
+        c.follow = n.flag("follow", false);
+        c.focus = member(n, "focus");
         path(n, c);
         JsonElement tags = n.get("tags");
         if (tags instanceof JsonArray a) {
@@ -228,6 +382,9 @@ final class FilmReader {
         if (c.first.eye == null && c.pov == null && c.first.look != null) n.error("look", "is for a camera placed by \"eye\" or \"pov\"; a composed shot looks at what it is \"on\"");
         if (c.with != null && (c.on == null || ways > 0)) n.error("with", "is for a composed shot \"on\" somebody: the two of them in one frame");
         if (c.placed() && c.move != null && !c.move.equals("still")) n.error("move", "is for a composed shot; give a placed camera a \"to\" with another \"eye\"");
+
+        if (live == null) for (String s : new String[]{c.on, c.with, c.over, c.pov}) if (s != null && cast.get(s).optional)
+            n.error("", "\"" + s + "\" is \"optional\" and may not be there: only a live scene can leave a shot out");
 
         // what happens in it, one line after another
         List<Film.Cue> mine = new ArrayList<>();
@@ -275,10 +432,14 @@ final class FilmReader {
             if (q.at < 0) q.at += ticks;
             if (q.at < 0 || q.at > ticks) problems.add(new Node.Problem(true, q.path + ".at", "is outside its shot, which runs " + ticks + " ticks"));
             q.at += from;
-            cues.add(q);
+            if (live == null) cues.add(q);
+            else if (q.act == Film.Act.COMMAND || q.act == Film.Act.EVENT) problems.add(new Node.Problem(true, q.path, "a live scene's shots are each viewer's own: a \"command\" or an \"event\" goes in the scene's \"cues\""));
         }
+        if (live != null) moments(n, c, mine, size, talk, ticks);
+        else for (String k : new String[]{"when", "least", "weight", "once", "replay", "speed"}) if (n.has(k)) n.error(k, "is for a live scene: give the file a \"live\": { }");
         if (c.blend >= ticks) n.error("blend", "is as long as the shot itself (" + ticks + " ticks)");
         c.to = from + ticks;
+        if (live != null && c.replay > 0) c.to = (int) Math.ceil(c.replay / c.speed);
         n.done();
         cuts.add(c);
         return c.to;
@@ -462,6 +623,11 @@ final class FilmReader {
                 c.ticks = n.time("over", 14, 1);
             }
             case COMMAND, EVENT -> c.id = n.str(what, "");
+            case RACK -> {
+                String to = member(n, what);
+                c.who = to == null ? "" : to;
+                c.ticks = n.time("over", 10, 1);
+            }
         }
         n.done();
         return c;

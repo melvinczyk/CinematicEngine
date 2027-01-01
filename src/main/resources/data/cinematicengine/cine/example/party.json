@@ -1,0 +1,17 @@
+{
+  "about": "A party walks in together, however many they are: /cine play cinematicengine:example/party with @a",
+  "live": { "control": "play", "until": ["calm"], "calm": "20s", "at_least": "4s", "at_most": "12s", "linger": "2s", "rehearse": "arrive" },
+  "cast": {
+    "first": { "is": "player" },
+    "second": { "is": "player", "optional": true },
+    "third": { "is": "player", "optional": true },
+    "fourth": { "is": "player", "optional": true }
+  },
+  "shots": [
+    { "name": "here they come", "when": "start", "on": "first", "with": "all", "size": "full", "angle": 12, "tilt": 10, "move": "pull_out", "amount": 0.5, "for": "4s", "once": true },
+    { "name": "side by side", "on": "first", "with": "all", "size": "medium", "angle": 38, "lens": 30, "for": "3.5s" },
+    { "name": "at their backs", "on": "first", "with": "all", "size": "full", "angle": 165, "tilt": -6, "tags": ["break:cont.line"], "for": "4s" },
+    { "name": "the first of them", "on": "first", "style": "lead", "for": "3s" },
+    { "name": "the last look", "when": "end", "on": "first", "with": "all", "size": "full", "angle": -14, "tilt": 14, "lens": 36, "move": "push_in", "amount": 0.5, "tags": ["break:cont.line"], "for": "3s" }
+  ]
+}

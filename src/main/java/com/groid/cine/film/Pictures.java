@@ -28,12 +28,25 @@ final class Pictures {
 
     private final Film film;
     private final Staging s;
+    /** A live scene's run; null for a film with a script. */
+    @org.jetbrains.annotations.Nullable private final Rehearsal run;
     private final List<double[]> set = new ArrayList<>();
 
     private record Face(double far, double[][] at, Color color) {}
 
+    /** One run of a live scene, in the place it was played in. */
+    Pictures(Rehearsal run) {
+        this.run = run;
+        film = run.film;
+        s = run.staging;
+        for (com.groid.cine.sim.Solid.Box b : run.set.boxes()) set.add(new double[]{b.x0(), b.y0(), b.z0(), b.x1(), b.y1(), b.z1()});
+    }
+
+    private Shot camera(float t) { return run != null ? run.director.shot(t, true) : s.camera(t, false); }
+
     Pictures(Film film) {
         this.film = film;
+        run = null;
         s = FilmCheck.staging(film);
         for (double[] b : film.set) {
             Vec3 p = s.place(Place.at(b[0], b[1], b[2]), 0, "feet"), q = s.place(Place.at(b[3], b[4], b[5]), 0, "feet");
@@ -61,11 +74,15 @@ final class Pictures {
         return out;
     }
 
-    BufferedImage frame(float t) {
-        BufferedImage img = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
+    BufferedImage frame(float t) { return frame(t, 1); }
+
+    /** The picture {@code times} as large as the sheets have it. */
+    BufferedImage frame(float t, double times) {
+        BufferedImage img = new BufferedImage((int) Math.round(W * times) & ~1, (int) Math.round(H * times) & ~1, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
+        g.scale(times, times);
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        Shot shot = s.camera(t, false);
+        Shot shot = camera(t);
         View v = View.of(shot);
         // the sky down to the horizon, the floor under it
         double horizon = H / 2.0 + v.pitch() / shot.fov() * H;
@@ -81,18 +98,22 @@ final class Pictures {
             line(g, v, new Vec3(o.x - 24, o.y, o.z + i), new Vec3(o.x + 24, o.y, o.z + i));
         }
         List<Face> faces = new ArrayList<>();
-        for (double[] b : set) box(faces, v, new Vec3((b[0] + b[3]) / 2, b[1], (b[2] + b[5]) / 2), 0, b[3] - b[0], b[5] - b[2], b[4] - b[1], 0x8A8078, false);
+        // (a long wall in pieces: things are drawn by how far off their middles are)
+        for (double[] b : set) {
+            int nx = (int) Math.ceil((b[3] - b[0]) / 2.5), nz = (int) Math.ceil((b[5] - b[2]) / 2.5), color = b[4] - b[1] <= 3.01 && b[3] - b[0] > 4.5 && b[1] > v.eye().y - 20 && b[1] - o.y > 3 && b[3] - b[0] < 5.5 ? 0x5C7A48 : 0x8A8078;
+            double wx = (b[3] - b[0]) / nx, wz = (b[5] - b[2]) / nz;
+            for (int i = 0; i < nx; i++) for (int k = 0; k < nz; k++) box(faces, v, new Vec3(b[0] + wx * (i + 0.5), b[1], b[2] + wz * (k + 0.5)), 0, wx, wz, b[4] - b[1], color, false);
+        }
         int n = 0;
         for (Film.Role r : film.cast.values()) {
             int color = COLORS[n++ % COLORS.length];
-            if (r.kind == Film.Kind.VIEWER ? !film.showViewer : r.kind == Film.Kind.ACTOR && !s.shown(r.name, t)) continue;
+            if (film.live != null ? !s.here(r.name) : r.kind == Film.Kind.VIEWER ? !film.showViewer : r.kind == Film.Kind.ACTOR && !s.shown(r.name, t)) continue;
             Stage.Body b = s.body(r.name, t);
+            // (a fallen one is as low as they lie: drawn whole, and laid down)
+            if (run != null) b = new Stage.Body(b.feet(), b.yaw(), run.tall(r.name), run.tall(r.name) * 0.9, b.width(), b.head());
             double head = Mth.clamp((b.height() - b.eyes()) * 2.6, b.height() * 0.12, b.width() * 1.1), neck = b.height() - head;
             if (r.thing) box(faces, v, b.feet(), b.yaw(), b.width(), b.width(), b.height(), color, false);
-            else {
-                box(faces, v, b.feet(), b.yaw(), b.width() * 0.8, b.width() * 0.4, neck, color, false);
-                box(faces, v, b.feet().add(0, neck, 0), b.yaw() + s.gaze(r.name, t)[0], head, head, head, brighter(color), true);
-            }
+            else person(faces, v, r, b, t, head, neck, color);
         }
         faces.sort(Comparator.comparingDouble(Face::far).reversed());
         for (Face f : faces) {
@@ -104,8 +125,83 @@ final class Pictures {
             g.drawPolygon(p);
         }
         over(g, t);
+        if (run != null) notes(g, t);
         g.dispose();
         return img;
+    }
+
+    /** Somebody: legs that walk as far as they go, arms, a head that looks where they look; struck, they go red; dead, they lie. */
+    private void person(List<Face> out, View v, Film.Role r, Stage.Body b, float t, double head, double neck, int color) {
+        Stage.Body was = s.body(r.name, t - 1);
+        double speed = Math.min(1, was.feet().subtract(b.feet()).multiply(1, 0, 1).length() * 5), tilt = Math.toRadians(s.tilt(r.name, t)), arm = 0;
+        if (run != null) {
+            Film.Cut c = film.cut(t);
+            int[] does = run.doing(r.name, c.replay > 0 ? c.past + (t - c.from) * c.speed : t - 1 + run.now() - run.film.length);
+            if (does[0] < 7) arm = Math.sin(does[0] / 7.0 * Math.PI) * 1.7;
+            if (does[1] < 9) color = mix(color, 0xE03030, 0.6);
+            if (does[2] < 999) tilt = Math.min(1, does[2] / 12.0) * Math.PI / 2;
+        } else {
+            float swung = s.since(Film.Act.SWING, r.name, t), hurt = s.since(Film.Act.HURT, r.name, t);
+            if (swung >= 0 && swung < 7) arm = Math.sin(swung / 7 * Math.PI) * 1.7;
+            if (hurt >= 0 && hurt < 9) color = mix(color, 0xE03030, 0.6);
+        }
+        double step = Math.sin((b.feet().x + b.feet().z) * 2.2 / Math.max(0.6, b.height() / 1.9)) * 0.7 * speed;
+        double leg = neck * 0.46, w = b.width() * 0.8, limb = w * 0.36;
+        Vec3 f = Vec3.directionFromRotation(0, b.yaw()), side = new Vec3(-f.z, 0, f.x), feet = b.feet();
+        // (fallen: everything turned over about the feet, backwards)
+        double ct = Math.cos(tilt), st = Math.sin(tilt);
+        List<Face> mine = new ArrayList<>();
+        int dark = mix(color, 0x202028, 0.35);
+        for (int i = -1; i <= 1; i += 2) {
+            hung(mine, v, feet.add(side.scale(i * w * 0.25)).add(0, leg, 0), b.yaw(), limb, leg, i * step, dark, feet, f, ct, st);
+            hung(mine, v, feet.add(side.scale(i * (w * 0.5 + limb * 0.45))).add(0, neck, 0), b.yaw(), limb * 0.9, neck * 0.5, i < 0 ? -step * 0.8 : Math.max(arm, step * 0.8), color, feet, f, ct, st);
+        }
+        part(mine, v, feet.add(0, leg, 0), b.yaw(), w, b.width() * 0.42, neck - leg, color, false, feet, f, ct, st);
+        part(mine, v, feet.add(0, neck, 0), b.yaw() + s.gaze(r.name, t)[0], head, head, head, brighter(color), true, feet, f, ct, st);
+        out.addAll(mine);
+    }
+
+    private static int mix(int a, int b, double k) {
+        Color x = new Color(a), y = new Color(b);
+        return new Color((int) Mth.lerp(k, x.getRed(), y.getRed()), (int) Mth.lerp(k, x.getGreen(), y.getGreen()), (int) Mth.lerp(k, x.getBlue(), y.getBlue())).getRGB() & 0xFFFFFF;
+    }
+
+    /** A limb hanging from {@code top}, swung {@code by} radians forward. */
+    private static void hung(List<Face> out, View v, Vec3 top, float yaw, double wide, double length, double by, int color, Vec3 feet, Vec3 f, double ct, double st) {
+        Vec3 side = new Vec3(-f.z, 0, f.x), down = f.scale(Math.sin(by)).add(0, -Math.cos(by), 0), ahead = f.scale(Math.cos(by)).add(0, Math.sin(by), 0);
+        solid(out, v, top.add(down.scale(length / 2)), side.scale(wide / 2), down.scale(length / 2), ahead.scale(wide / 2), color, false, feet, f, ct, st);
+    }
+
+    private static void part(List<Face> out, View v, Vec3 at, float yaw, double wide, double deep, double high, int color, boolean eyes, Vec3 feet, Vec3 f, double ct, double st) {
+        Vec3 a = Vec3.directionFromRotation(0, yaw), side = new Vec3(-a.z, 0, a.x);
+        solid(out, v, at.add(0, high / 2, 0), side.scale(wide / 2), new Vec3(0, -high / 2, 0), a.scale(deep / 2), color, eyes, feet, f, ct, st);
+    }
+
+    private static Vec3 over(Vec3 p, Vec3 feet, Vec3 f, double ct, double st) {
+        Vec3 d = p.subtract(feet);
+        double a = d.dot(f), u = d.y;
+        return feet.add(d.subtract(f.scale(a)).multiply(1, 0, 1)).add(f.scale(a * ct - u * st)).add(0, Math.max(0.03, u * ct + a * st), 0);
+    }
+
+    /** A box by its middle and its half sides (right, down, ahead). */
+    private static void solid(List<Face> out, View v, Vec3 mid, Vec3 r, Vec3 d, Vec3 f, int color, boolean eyes, Vec3 feet, Vec3 way, double ct, double st) {
+        Vec3[] n = {f, r, f.scale(-1), r.scale(-1), d.scale(-1), d}, across = {r, f, r, f, r, r}, up = {d, d, d, d, f, f};
+        double[] shade = {1, 0.8, 0.6, 0.8, 1.1, 0.45};
+        Vec3 m2 = over(mid, feet, way, ct, st);
+        for (int i = 0; i < 6; i++) {
+            Vec3 c = mid.add(n[i]);
+            Vec3[] q = {c.subtract(across[i]).subtract(up[i]), c.add(across[i]).subtract(up[i]), c.add(across[i]).add(up[i]), c.subtract(across[i]).add(up[i])};
+            for (int k = 0; k < 4; k++) q[k] = over(q[k], feet, way, ct, st);
+            Vec3 out2 = over(c, feet, way, ct, st).subtract(m2);
+            quad(out, v, out2, q[0], q[1], q[2], q[3], color, shade[i], Double.NaN);
+            if (!eyes || i != 0) continue;
+            for (int e = -1; e <= 1; e += 2) {
+                Vec3 p = c.add(r.scale(e * 0.48)).add(d.scale(-0.05)).add(f.scale(0.02)), a = r.scale(0.2), b = d.scale(0.16);
+                Vec3[] w = {p.subtract(a).subtract(b), p.add(a).subtract(b), p.add(a).add(b), p.subtract(a).add(b)};
+                for (int k = 0; k < 4; k++) w[k] = over(w[k], feet, way, ct, st);
+                quad(out, v, out2, w[0], w[1], w[2], w[3], 0x181818, 1, over(c, feet, way, ct, st).distanceTo(v.eye()) - 0.001);
+            }
+        }
     }
 
     /** What is laid over the picture: washes, bars, words. */
@@ -132,6 +228,21 @@ final class Pictures {
             }
         }
         wash(g, 0, film.black(t));
+    }
+
+    /** What the director had to go by: the last things that happened, and the shot it took. */
+    private void notes(Graphics2D g, float t) {
+        g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 9));
+        Film.Cut c = film.cut(t);
+        g.setColor(new Color(0xB8C4D0));
+        g.drawString(c.name + (c.replay > 0 ? "   (again, at " + c.speed + ")" : ""), 6, 12);
+        String last = "";
+        for (String d : run.diary) {
+            int at = Integer.parseInt(d.substring(0, d.indexOf(' ')));
+            if (at <= t && at > t - 24) last += (last.isEmpty() ? "" : ", ") + d.substring(d.indexOf(' ') + 1);
+        }
+        g.setColor(new Color(0xF0C060));
+        g.drawString(last, W - 6 - g.getFontMetrics().stringWidth(last), 12);
     }
 
     private static void wash(Graphics2D g, int rgb, float k) {

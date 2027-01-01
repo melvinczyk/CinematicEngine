@@ -1,0 +1,16 @@
+{
+  "about": "Before a duel: each of two players in turn, then the two of them. A script, with real players in it: /cine play cinematicengine:example/faceoff with <player> <player>",
+  "cast": {
+    "one": { "is": "player", "at": [0, -3.5, 0], "face": "other" },
+    "other": { "is": "player", "at": [0, 3.5, 0], "face": "one" }
+  },
+  "shots": [
+    { "on": "one", "with": "other", "style": "showdown", "tags": ["establishing"], "for": "3.5s", "do": [ { "fade": "clear", "over": 15 }, { "sound": "minecraft:entity.warden.heartbeat", "pitch": 0.7, "at": 30 } ] },
+    { "on": "one", "size": "medium", "angle": -32, "tilt": 16, "move": "push_in", "amount": 0.5, "for": "2.6s", "do": [ { "sound": "minecraft:item.armor.equip_netherite", "at": 6 } ] },
+    { "on": "other", "size": "medium", "angle": 32, "tilt": 16, "move": "push_in", "amount": 0.5, "for": "2.6s", "do": [ { "sound": "minecraft:item.armor.equip_netherite", "at": 6, "pitch": 0.9 } ] },
+    { "on": "one", "size": "extreme", "angle": -22, "for": "1.5s" },
+    { "on": "other", "size": "extreme", "angle": 22, "for": "1.5s" },
+    { "on": "one", "with": "other", "size": "wide", "tilt": -8, "move": "push_in", "for": "3.2s",
+      "do": [ { "title": "Duel", "under": "To the last", "at": 10, "for": 50, "sting": false }, { "sound": "minecraft:item.goat_horn.sound.0", "at": 10 } ] }
+  ]
+}

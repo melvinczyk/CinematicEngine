@@ -19,7 +19,9 @@ import java.util.Set;
  */
 public final class Film {
     /** Who somebody in the cast is. */
-    enum Kind { SUBJECT, VIEWER, NEAREST, ACTOR }
+    enum Kind { SUBJECT, VIEWER, NEAREST, ACTOR,
+        /** A real body whoever starts the scene names for the part: a player ({@code "is": "player"}) or anybody ({@code "is": "given"}). */
+        GIVEN }
 
     /** One of the cast: a real body of the world, or an actor that only this scene has. */
     static final class Role {
@@ -41,22 +43,56 @@ public final class Film {
         /** Drawn as light in this colour (0: as itself). */
         int ghost;
         boolean ground = true, thing, hidden;
+        /** GIVEN: it has to be a player; and the scene can do without them. */
+        boolean person, optional;
     }
 
     /** How a shot frames its subject, or what it changes to: null is unsaid. */
-    static final class Framing {
+    static final class Framing implements Cloneable {
         /** Blocks of the world in the frame's height, or the size's name. */
         @Nullable Double height;
         @Nullable Take.Size size;
         @Nullable Double angle, tilt, x, y, lens, roll;
         @Nullable Place eye, look;
+
+        Framing copy() {
+            try {
+                return (Framing) clone();
+            } catch (CloneNotSupportedException e) {
+                throw new AssertionError(e);
+            }
+        }
+    }
+
+    /** Something a live scene waits for: {@code "hurt"} (anybody's) or {@code "hurt:boss"}. */
+    record Moment(String what, @Nullable String who) {
+        boolean is(String happened, String to) { return what.equals(happened) && (who == null || who.equals(to)); }
+
+        @Override
+        public String toString() { return who == null ? what : what + ":" + who; }
+    }
+
+    /** What makes a film live: it is of what really happens, its shots a pool the {@link Director} takes from, and it is over when the action is. */
+    static final class Live {
+        /** Players go on playing under it; else they are held and safe, and the world goes on. */
+        boolean play;
+        int least, most, calm, linger;
+        List<Moment> until = List.of();
+        /** Moments a mod or a command tells of. */
+        Set<String> signals = Set.of();
+        /** What is typed in the chat is said in the scene. */
+        boolean chat;
+        @Nullable String rehearse;
+        List<Cut> pool = List.of();
+        /** Given as the action ends. */
+        List<Cue> ending = new ArrayList<>();
     }
 
     /** A key of a path. */
     record Key(int at, Place eye, Place look, double lens, double roll, Ease ease) {}
 
     /** A shot. */
-    static final class Cut {
+    static final class Cut implements Cloneable {
         String name = "";
         int from, to;
         @Nullable String on, with, over, pov;
@@ -73,6 +109,47 @@ public final class Film {
         List<Key> path = List.of();
         boolean even;
         Set<String> tags = Set.of();
+        /** More who are in the frame, besides {@link #with}: a group. */
+        List<String> also = List.of();
+        /** The angle goes on being measured from the way they face as they turn (a chase), not from the way they faced as the shot began. */
+        boolean follow;
+        /** Who is sharp, the rest of the depth soft; null: everything is. */
+        @Nullable String focus;
+
+        // ---- a live scene's: what it is a shot of when, and how the director may use it
+        /** The moments it is for; empty: any time nothing else asks. */
+        List<Moment> when = List.of();
+        /** It runs at least so long, unless something much bigger happens. */
+        int least;
+        double weight = 1;
+        boolean once;
+        /** Ticks of what has just happened that it shows again, and how fast (1: as it was). */
+        int replay;
+        double speed = 1;
+        /** Taken: the stage's tick its replay begins at. */
+        double past;
+        /** Taken: how long its move was to last (it may be cut short, or held). 0: as long as it is. */
+        int span;
+        /** Its own cues, from its start. */
+        List<Cue> cues = List.of();
+        /** Taken: the shot of the pool it is. */
+        @Nullable Cut of;
+
+        float through(float t) { return Math.max(0, Math.min(1, (t - from) / Math.max(1F, span > 0 ? span : ticks()))); }
+
+        boolean group() { return !also.isEmpty(); }
+
+        /** A copy whose framing can be changed by itself. */
+        Cut copy() {
+            try {
+                Cut c = (Cut) clone();
+                c.first = first.copy();
+                c.last = last == null ? null : last.copy();
+                return c;
+            } catch (CloneNotSupportedException e) {
+                throw new AssertionError(e);
+            }
+        }
 
         /** It has a place of its own for the camera, instead of being composed. */
         boolean placed() { return !path.isEmpty() || first.eye != null || pov != null; }
@@ -83,10 +160,10 @@ public final class Film {
         boolean thingOn(Film f) { return on != null && f.cast.get(on).thing; }
     }
 
-    enum Act { SAY, SOUND, LOOP, FADE, FLASH, TINT, VIGNETTE, FOG, SHAKE, PUNCH, TITLE, CARD, CAPTION, PARTICLES, WALK, TURN, LOOK, SWING, HURT, FALL, HIDE, SHOW, COMMAND, EVENT }
+    enum Act { SAY, SOUND, LOOP, FADE, FLASH, TINT, VIGNETTE, FOG, SHAKE, PUNCH, TITLE, CARD, CAPTION, PARTICLES, WALK, TURN, LOOK, SWING, HURT, FALL, HIDE, SHOW, COMMAND, EVENT, RACK }
 
     /** Something that happens. Which of the fields mean anything is up to the act. */
-    static final class Cue {
+    static final class Cue implements Cloneable {
         Act act = Act.EVENT;
         String path = "";
         int at, ticks;
@@ -100,6 +177,19 @@ public final class Film {
         double amount = 1, pitch = 1, near = -1, spread, speed;
         int count, every, in, out;
         boolean flag, given;
+        /** In a live scene: the shot taken that it came with. */
+        @Nullable Cut owner;
+
+        Cue copy(int at, Cut owner) {
+            try {
+                Cue c = (Cue) clone();
+                c.at = at;
+                c.owner = owner;
+                return c;
+            } catch (CloneNotSupportedException e) {
+                throw new AssertionError(e);
+            }
+        }
 
         int end() { return at + ticks; }
     }
@@ -118,6 +208,8 @@ public final class Film {
     boolean hideMobs, showViewer, quiet, music, skippable = true;
     /** Solid parts of the set, for the checker: {@code {front, right, up, front2, right2, up2}}. */
     final List<double[]> set = new ArrayList<>();
+    /** Null: a film with a script. A live one's {@link #cuts} are written as it happens: none until it runs. */
+    @Nullable Live live;
 
     Film(String id, JsonObject json, List<Node.Problem> problems, Map<String, Role> cast, List<Cut> cuts, List<Cue> cues) {
         this.id = id;
@@ -176,6 +268,20 @@ public final class Film {
         for (Node.Problem p : problems) if (!p.error()) l.add(p.toString());
         return l;
     }
+
+    /** It films what really happens, as it happens. */
+    public boolean live() { return live != null; }
+
+    /** Live, and the players go on playing under it. */
+    public boolean plays() { return live != null && live.play; }
+
+    /** The parts whoever starts it must name somebody for ({@code optional} ones too, if asked), in the file's order. */
+    public List<String> parts(boolean optional) {
+        return cast.values().stream().filter(r -> r.kind == Kind.GIVEN && (optional || !r.optional)).map(r -> r.name).toList();
+    }
+
+    /** The part is a player's alone. */
+    public boolean playerOnly(String part) { return cast.containsKey(part) && cast.get(part).person; }
 
     /** The film as its file. */
     public JsonObject json() { return json; }

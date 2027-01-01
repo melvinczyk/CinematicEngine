@@ -27,15 +27,104 @@ public final class CineTool {
         String voices = option(a, "--voices"), out = option(a, "--out");
         if (voices != null) for (String ns : voices.split(",")) VoiceBank.register(ns);
         boolean brief = a.remove("--brief"), strict = a.remove("--strict");
-        if (a.size() < 2) throw new IllegalArgumentException("cine.py check|frames|track|new <file>");
+        String runs = option(a, "--runs"), seed = option(a, "--seed"), take = option(a, "--take");
+        as = option(a, "--as");
+        ground = option(a, "--ground");
+        if (as != null && !FilmReader.REHEARSALS.contains(as)) throw new IllegalArgumentException("--as: one of " + FilmReader.REHEARSALS);
+        if (ground != null && !Rehearsal.GROUNDS.contains(ground)) throw new IllegalArgumentException("--ground: one of " + Rehearsal.GROUNDS);
+        if (take != null) CineTool.take = com.google.gson.JsonParser.parseString(Files.readString(Path.of(take))).getAsJsonObject();
+        if (runs != null) CineTool.runs = Integer.parseInt(runs);
+        if (seed != null) CineTool.seed = Long.parseLong(seed);
+        if (a.size() < 2) throw new IllegalArgumentException("cine.py check|frames|clip|track|new <file>");
         String what = a.remove(0);
         System.exit(switch (what) {
             case "check" -> check(files(a), brief, strict);
             case "frames" -> frames(files(a), out);
+            case "clip" -> clip(files(a), out);
             case "track" -> track(files(a), out);
             case "new" -> make(Path.of(a.get(0)), a.size() > 1 ? a.get(1) : "boss_intro");
             default -> throw new IllegalArgumentException("no such command: " + what);
         });
+    }
+
+    /** How a live scene is rehearsed: how many times, as what, where, which one is pictured (null: the worst), or from a recording. */
+    private static int runs = 40;
+    private static Long seed;
+    private static String as, ground;
+    private static com.google.gson.JsonObject take;
+
+    /** The run of a live scene that is pictured. */
+    private static Rehearsal chosen(Film f) {
+        FilmCheck.Run r = seed != null || take != null ? FilmCheck.rehearse(f, seed == null ? 0 : seed, as, ground, take) : FilmCheck.rehearse(f, Math.min(runs, 16), as, ground, null).worst();
+        System.out.println(f.id + ": " + r.as().title() + (seed == null && take == null ? " (the worst of " + Math.min(runs, 16) + "; another: --seed N)" : ""));
+        return r.as();
+    }
+
+    private static boolean told(Film f) {
+        if (f.ok()) return false;
+        System.out.println("== " + f.id);
+        for (String s : f.problems()) System.out.println(s);
+        return true;
+    }
+
+    /** The whole of it, moving: {@code <film>.mp4}, 20 pictures a second, by ffmpeg. What is heard in it is listed beside it, for cine.py to put in. */
+    private static int clip(List<Path> files, String out) throws IOException {
+        int bad = files.isEmpty() ? 1 : 0;
+        for (Path p : files) {
+            Film f = Film.read(id(p), Files.readString(p));
+            if (told(f)) {
+                bad = 1;
+                continue;
+            }
+            Pictures pics;
+            if (f.live != null) {
+                Rehearsal r = chosen(f);
+                pics = new Pictures(r);
+                f = r.film;
+            } else pics = new Pictures(f);
+            Path to = (out == null ? Path.of("build", "cine") : Path.of(out)).resolve(f.id.replace(':', '_').replace('/', '_') + ".mp4").toAbsolutePath();
+            Files.createDirectories(to.getParent());
+            java.awt.image.BufferedImage one = pics.frame(0, 2);
+            Process ff = new ProcessBuilder("ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", one.getWidth() + "x" + one.getHeight(), "-r", "20", "-i", "-",
+                    "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", to.toString()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.INHERIT).start();
+            try (var pipe = new java.io.BufferedOutputStream(ff.getOutputStream(), 1 << 20)) {
+                byte[] row = new byte[one.getWidth() * one.getHeight() * 3];
+                // drawn by a few hands, a second at a time, written in order
+                for (int from = 0; from < f.length; from += 20) {
+                    java.awt.image.BufferedImage[] got = new java.awt.image.BufferedImage[Math.min(20, f.length - from)];
+                    for (int i = 0; i < got.length; i++) got[i] = pics.frame(from + i, 2);
+                    for (java.awt.image.BufferedImage img : got) {
+                        int[] rgb = ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
+                        for (int i = 0; i < rgb.length; i++) {
+                            row[i * 3] = (byte) rgb[i];
+                            row[i * 3 + 1] = (byte) (rgb[i] >> 8);
+                            row[i * 3 + 2] = (byte) (rgb[i] >> 16);
+                        }
+                        pipe.write(row);
+                    }
+                }
+            }
+            try {
+                if (ff.waitFor() != 0) bad = 1;
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            com.google.gson.JsonArray heard = new com.google.gson.JsonArray();
+            for (Film.Cue q : f.cues) {
+                if (q.id.isEmpty() || q.act != Film.Act.SAY && q.act != Film.Act.SOUND && q.act != Film.Act.LOOP) continue;
+                com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+                o.addProperty("voice", q.act == Film.Act.SAY);
+                o.addProperty("id", q.id);
+                o.addProperty("at", q.at);
+                o.addProperty("ticks", q.act == Film.Act.LOOP ? q.ticks : 0);
+                o.addProperty("volume", q.act == Film.Act.SAY ? 1 : Math.min(1, q.amount));
+                o.addProperty("pitch", q.act == Film.Act.SAY ? 1 : q.pitch);
+                heard.add(o);
+            }
+            Files.writeString(Path.of(to + ".sounds.json"), heard.toString());
+            System.out.println("clip " + to);
+        }
+        return bad;
     }
 
     private static String option(List<String> a, String name) {
@@ -81,6 +170,17 @@ public final class CineTool {
                 bad = 1;
                 continue;
             }
+            if (f.live != null) {
+                FilmCheck.Runs r = FilmCheck.rehearse(f, take != null ? 8 : runs, as, ground, take);
+                if (!brief) System.out.println(r.table());
+                List<String> found = r.lines();
+                for (String s : found) if (!brief || !s.startsWith("NOTE")) System.out.println(s);
+                boolean clean = f.problems().isEmpty() && found.stream().noneMatch(s -> s.startsWith("WARN"));
+                if (!brief) System.out.println("the worst: " + r.worst().as().title() + "  (frames or clip --seed " + r.worst().as().seed + ")");
+                System.out.println((r.passes() ? clean ? "PASS" : "PASS, with warnings" : "FAIL") + "\n");
+                if (!r.passes() || strict && !clean) bad = 1;
+                continue;
+            }
             FilmCheck.Result r = FilmCheck.bare(f);
             if (!brief) System.out.println(table(f));
             for (String s : r.lines()) if (!brief || !s.startsWith("NOTE")) System.out.println(s);
@@ -116,7 +216,12 @@ public final class CineTool {
                 continue;
             }
             // nine shots a sheet: more than that and they are too small to judge
-            Pictures pics = new Pictures(f);
+            Pictures pics;
+            if (f.live != null) {
+                Rehearsal r = chosen(f);
+                pics = new Pictures(r);
+                f = r.film;
+            } else pics = new Pictures(f);
             int n = f.cuts.size(), sheets = (n + 8) / 9;
             for (int i = 0; i < sheets; i++) {
                 String name = f.id.replace(':', '_').replace('/', '_') + (sheets > 1 ? "_" + (i + 1) : "") + ".png";
@@ -143,7 +248,9 @@ public final class CineTool {
                 bad = 1;
                 continue;
             }
-            Staging s = FilmCheck.staging(f);
+            Rehearsal run = f.live == null ? null : chosen(f);
+            if (run != null) f = run.film;
+            Staging s = run == null ? FilmCheck.staging(f) : run.staging;
             com.google.gson.JsonObject root = new com.google.gson.JsonObject();
             root.addProperty("id", f.id);
             root.addProperty("length", f.length);
@@ -173,13 +280,14 @@ public final class CineTool {
                 cues.add(o);
             }
             for (int t = 0; t < f.length; t++) {
-                com.groid.cine.sim.View v = com.groid.cine.sim.View.of(s.camera(t, false));
+                com.groid.cine.client.Shot shot = run == null ? s.camera(t, false) : run.director.shot(t, false);
+                com.groid.cine.sim.View v = com.groid.cine.sim.View.of(shot);
                 com.google.gson.JsonObject o = new com.google.gson.JsonObject(), cast = new com.google.gson.JsonObject();
                 o.add("eye", vec(v.eye()));
                 o.add("f", vec(v.f()));
                 o.add("r", vec(v.r()));
                 o.add("u", vec(v.u()));
-                o.addProperty("fov", s.camera(t, false).fov());
+                o.addProperty("fov", shot.fov());
                 o.addProperty("black", f.black(t));
                 o.addProperty("tint", f.tint(t));
                 o.addProperty("tintColor", f.tintColor(t));
@@ -219,7 +327,7 @@ public final class CineTool {
         }
         try (InputStream in = CineTool.class.getResourceAsStream("/data/cinematicengine/cine/example/" + kind + ".json")) {
             if (in == null) {
-                System.err.println("no example \"" + kind + "\": boss_intro, conversation or place");
+                System.err.println("no example \"" + kind + "\": boss_intro, conversation, place, faceoff, angles, live_fight, finishing_blow, meeting or party");
                 return 1;
             }
             if (to.toAbsolutePath().getParent() != null) Files.createDirectories(to.toAbsolutePath().getParent());

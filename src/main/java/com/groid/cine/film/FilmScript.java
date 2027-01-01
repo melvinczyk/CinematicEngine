@@ -133,6 +133,7 @@ public final class FilmScript implements CineScript {
                 if (best != null) found.put(r.name, best.getId());
                 yield best;
             }
+            case GIVEN -> c.cast(r.name);
             case ACTOR -> null;
         };
     }

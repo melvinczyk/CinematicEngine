@@ -109,7 +109,7 @@ final class EditingRules implements Rule {
             c.warn("edit.static", null, 0, String.format(Locale.ROOT, "%d of %d shots locked dead still: let the camera float, push or follow", locked, real.size()));
         Take first = real.get(0).take;
         Take.Size fs = real.get(0).measured();
-        if (!(fs == Take.Size.WIDE || fs == Take.Size.ESTABLISHING || first.size() == Take.Size.INSERT || first.tagged("establishing")))
+        if (!scene.takes().get(0).tagged("establishing") && !(fs == Take.Size.WIDE || fs == Take.Size.ESTABLISHING || first.size() == Take.Size.INSERT || first.tagged("establishing")))
             c.warn("edit.establish", first, first.from(), "the scene opens on a " + fs + " shot: open wide (where are we?), or on an insert pulled back from");
         // lines and punchlines against the cuts
         List<Take> takes = scene.takes();

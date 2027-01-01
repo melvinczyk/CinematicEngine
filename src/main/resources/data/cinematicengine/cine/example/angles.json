@@ -1,0 +1,22 @@
+{
+  "about": "Every style and the newer moves, one after another, to see what each does: /cine play cinematicengine:example/angles",
+  "cast": {
+    "knight": { "entity": "minecraft:vindicator", "at": [0, 0, 0], "face": 0 },
+    "other": { "entity": "minecraft:pillager", "at": [0, 4, 0], "face": "knight" }
+  },
+  "shots": [
+    { "name": "epic", "on": "knight", "style": "epic", "for": "4s" },
+    { "name": "reveal", "on": "knight", "style": "reveal", "for": "3s" },
+    { "name": "hero", "on": "knight", "style": "hero", "angle": 62, "for": "3s" },
+    { "name": "portrait", "on": "knight", "style": "portrait", "for": "2.5s" },
+    { "name": "showdown", "on": "knight", "with": "other", "style": "showdown", "focus": "knight", "for": "4s", "do": [ { "rack": "other", "at": 40 } ] },
+    { "name": "whip", "on": "other", "size": "medium", "angle": -30, "move": "whip_right", "for": "2s" },
+    { "name": "loom", "on": "other", "style": "loom", "angle": -16, "for": "2.5s" },
+    { "name": "small", "on": "knight", "style": "small", "for": "2.5s" },
+    { "name": "dutch", "on": "knight", "style": "dutch", "angle": 70, "for": "2s" },
+    { "name": "profile", "on": "knight", "style": "profile", "angle": 110, "for": "3s", "do": [ { "hide": "other" }, { "walk": "knight", "to": [7, 0, 0], "for": "9s" } ] },
+    { "name": "lead", "on": "knight", "style": "lead", "for": "3s" },
+    { "name": "chase", "on": "knight", "style": "chase", "for": "3s" },
+    { "name": "overhead", "on": "knight", "style": "overhead", "for": "4s" }
+  ]
+}

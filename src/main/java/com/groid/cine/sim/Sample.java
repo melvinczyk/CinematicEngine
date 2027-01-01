@@ -39,6 +39,9 @@ public record Sample(float t, Take take, Shot shot, View view, boolean cut, List
     @Nullable
     public Seen primary() { return seen.isEmpty() ? null : seen.get(0); }
 
+    /** How {@code s} looks through {@code v}. */
+    public static Seen look(View v, Subject s, Solid set, List<Solid.Body> bodies, Take take) { return see(v, s, set, bodies, take); }
+
     static Seen see(View v, Subject s, Solid set, List<Solid.Body> bodies, Take take) {
         double[] p = v.project(s.eyes());
         if (p == null) return new Seen(s, Double.NaN, Double.NaN, 0, 0, 0, 0, 0, null, Double.NaN, Double.NaN, 0);

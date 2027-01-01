@@ -116,6 +116,17 @@ public final class SceneCtx {
         return level == null || subjectId < 0 ? null : level.getEntity(subjectId);
     }
 
+    /** Who was named for the scene's parts as it started, by entity id. */
+    final java.util.Map<String, Integer> cast = new java.util.HashMap<>();
+
+    /** Who was named for a part ({@code "is": "player"} or {@code "given"}), or null while they are not here. */
+    @Nullable
+    public Entity cast(String part) {
+        var level = Minecraft.getInstance().level;
+        Integer id = cast.get(part);
+        return level == null || id == null ? null : level.getEntity(id);
+    }
+
     /** A random source that gives every viewer the same numbers for the same {@code salt}. */
     public RandomSource random(long salt) {
         return RandomSource.create(seed * 31 + salt);

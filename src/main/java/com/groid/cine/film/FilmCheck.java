@@ -108,7 +108,7 @@ public final class FilmCheck {
         return sizes = m;
     }
 
-    private static double[] size(Film.Role r) {
+    static double[] size(Film.Role r) {
         double[] s = r.entity == null ? null : sizes().get(r.entity.contains(":") ? r.entity : "minecraft:" + r.entity);
         return s == null ? new double[]{1.8, 1.62, 0.6} : new double[]{s[0], s[0] * 0.87, s[1]};
     }
@@ -206,9 +206,128 @@ public final class FilmCheck {
 
     private static Result run(Film f, Staging s, Solid set, double floor, List<String> notes) {
         try {
-            return new Result(new Simulator(new Scene(f, s, set, floor)).noFrames().run(), notes);
+            return new Result(new Simulator(new Scene(f, s, set, floor, t -> s.camera(t, false))).noFrames().run(), notes);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    // ------------------------------------------------------------------ a live scene, rehearsed
+
+    /** What a live scene came to in one run. */
+    record Run(Rehearsal as, Simulator.Result found, double seen, int asked, int shown) {
+        /** How bad it was: what fails, then what could be better, then what was missed. */
+        double bad() { return found.critic().of(Critic.Severity.FAIL).size() * 10 + found.critic().of(Critic.Severity.WARN).size() + (1 - seen) * 60 + (asked - shown) * 4; }
+    }
+
+    /** What a live scene came to in many. */
+    record Runs(List<Run> runs) {
+        Run worst() { return runs.stream().max(java.util.Comparator.comparingDouble(Run::bad)).orElseThrow(); }
+
+        double seen() { return runs.stream().mapToDouble(Run::seen).average().orElse(0); }
+
+        int asked() { return runs.stream().mapToInt(Run::asked).sum(); }
+
+        int shown() { return runs.stream().mapToInt(Run::shown).sum(); }
+
+        /** It is filmed well whatever happens: nothing is wrong for more than a hundredth of the time, or at more than a tenth of the cuts, its subject is nearly always seen, and what matters is shown. */
+        boolean passes() { return lines().stream().noneMatch(l -> l.startsWith("FAIL")); }
+
+        /** What was found, by how many of the runs it was found in. */
+        List<String> lines() {
+            List<String> l = new ArrayList<>();
+            int n = runs.size();
+            if (seen() < 0.9) l.add(String.format(java.util.Locale.ROOT, "FAIL [live.seen] the subject is seen %.0f%% of the time: 90%% at least\n     fix: more shots with no \"when\", from more than one size; fewer fixed \"angle\"s", seen() * 100));
+            if (asked() > 0 && shown() < asked() * 0.8) l.add(String.format(java.util.Locale.ROOT, "FAIL [live.missed] %d of %d great moments got a shot\n     fix: a shorter \"least\" on the other shots, or another shot \"when\" it happens", shown(), asked()));
+            Map<String, List<Object[]>> by = new java.util.TreeMap<>();
+            for (Run r : runs) for (Critic.Finding f : r.found.critic().findings())
+                if (f.severity() != Critic.Severity.NOTE) by.computeIfAbsent(f.severity() + " " + f.rule(), k -> new ArrayList<>()).add(new Object[]{r, f});
+            double frames = runs.stream().mapToDouble(r -> r.as.film.length * 2).sum(), cuts = runs.stream().mapToDouble(r -> r.as.film.cuts.size()).sum();
+            for (var e : by.entrySet()) {
+                long in = e.getValue().stream().map(x -> x[0]).distinct().count();
+                boolean fail = e.getKey().startsWith("FAIL");
+                String rule = e.getKey().substring(5);
+                // what lasts is judged by how long it is on the screen, what is a matter of the cut by how many of the cuts: a frame in a minute is the luck of it
+                boolean lasts = rule.startsWith("cam.") || List.of("comp.frame", "sight.primary", "cont.jump", "floor").contains(rule);
+                double share = e.getValue().stream().mapToDouble(x -> ((Critic.Finding) x[1]).count()).sum() / (lasts ? frames : cuts);
+                String sev = fail && share > (lasts ? 0.01 : 0.1) ? "FAIL" : fail && share > (lasts ? 0.003 : 0.03) || !fail && in * 3 > n ? "WARN" : "NOTE";
+                Object[] x = e.getValue().get(0);
+                Critic.Finding f = (Critic.Finding) x[1];
+                String fix = FIXES.get(f.rule());
+                l.add(sev + String.format(java.util.Locale.ROOT, " %.1f%% of the %s, in %d of %d runs: ", share * 100, lasts ? "time" : "cuts", in, n) + f.line() + "  [" + ((Run) x[0]).as.title() + "]"
+                        + (fix == null || sev.equals("NOTE") ? "" : "\n     fix: " + fix));
+            }
+            l.sort(java.util.Comparator.comparingInt(s -> s.startsWith("FAIL") ? 0 : s.startsWith("WARN") ? 1 : 2));
+            return l;
+        }
+
+        /** How it was cut, in numbers. */
+        String table() {
+            double shots = 0, secs = 0, shortest = 1e9;
+            Map<String, Integer> taken = new java.util.LinkedHashMap<>();
+            for (Film.Cut c : runs.get(0).as.film.live.pool) taken.put(c.name, 0);
+            for (Run r : runs) for (Film.Cut c : r.as.film.cuts) {
+                shots++;
+                secs += c.ticks() / 20.0;
+                if (c.to < r.as.film.length) shortest = Math.min(shortest, c.ticks() / 20.0);
+                taken.merge(c.of.name, 1, Integer::sum);
+            }
+            StringBuilder b = new StringBuilder(String.format(java.util.Locale.ROOT, "%d runs (%s), %.1f s and %.1f shots each, %.1f s a shot (shortest %.1f); subject seen %.1f%%; %d of %d great moments shown%n", runs.size(),
+                    runs.get(0).as.kind, secs / runs.size(), shots / runs.size(), secs / shots, shortest, seen() * 100, shown(), asked()));
+            for (var e : taken.entrySet()) b.append(String.format(java.util.Locale.ROOT, "%6.1f  a run: %s%s%n", e.getValue() / (double) runs.size(), e.getKey(), e.getValue() == 0 ? "   (never taken)" : ""));
+            return b.toString();
+        }
+    }
+
+    /** One rehearsal of a live scene, looked at by the critic. */
+    static Run rehearse(Film f, long seed, @Nullable String kind, @Nullable String ground, @Nullable com.google.gson.JsonObject take) {
+        Rehearsal r = Rehearsal.run(f, seed, kind, ground, take);
+        Scene s = new Scene(r.film, r.staging, r.set, r.anchor().y, t -> r.director.shot(t, false));
+        try {
+            Simulator.Result found = new Simulator(s).style(live()).noFrames().run();
+            int all = 0, seen = 0;
+            for (float t = 0; t < r.film.length; t += 2) {
+                Film.Cut c = r.film.cut(t);
+                if (c.on == null || c.move != null && (c.move.startsWith("whip") || c.move.startsWith("reveal")) && c.through(t) < 0.6) continue;
+                Take k = new Take(0, 1, "", Take.Size.ANY, null, null, c.over == null ? Set.of() : Set.of("see:" + c.over));
+                all++;
+                var x = com.groid.cine.sim.Sample.look(com.groid.cine.sim.View.of(r.director.shot(t, false)), s.subjects(t).get(c.on), r.set, s.bodies(t), k);
+                if (x.onScreen(1) && x.hiddenBy() == null) seen++;
+            }
+            return new Run(r, found, all == 0 ? 1 : seen / (double) all, r.director.asked, r.director.shown);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** What is asked of a camera that follows what it cannot foresee: it may move faster, and lose somebody behind a passing body for a moment longer. */
+    private static Critic.Style live() {
+        Critic.Style s = new Critic.Style();
+        s.blink = 10;
+        s.speed = 1.1;
+        s.turn = 10;
+        s.jerk = 0.2;
+        s.frame = 0.97;
+        return s;
+    }
+
+    /** Many rehearsals, as many at once as there is room for. */
+    static Runs rehearse(Film f, int runs, @Nullable String kind, @Nullable String ground, @Nullable com.google.gson.JsonObject take) {
+        int cores = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(cores);
+        try {
+            List<java.util.concurrent.Future<Run>> l = new ArrayList<>();
+            for (int i = 0; i < runs; i++) {
+                long seed = i;
+                l.add(pool.submit(() -> rehearse(f, seed, kind, ground, take)));
+            }
+            List<Run> out = new ArrayList<>();
+            for (var x : l) out.add(x.get());
+            return new Runs(out);
+        } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+            throw new IllegalStateException("a rehearsal failed", e.getCause() == null ? e : e.getCause());
+        } finally {
+            pool.shutdown();
         }
     }
 
@@ -216,7 +335,7 @@ public final class FilmCheck {
 
     // ------------------------------------------------------------------ as the simulator sees it
 
-    private record Scene(Film film, Staging s, Solid set, double floor) implements SimScene {
+    private record Scene(Film film, Staging s, Solid set, double floor, java.util.function.Function<Float, Shot> camera) implements SimScene {
         @Override
         public String name() { return film.id; }
 
@@ -238,8 +357,14 @@ public final class FilmCheck {
                 // a size the shot was given by name is held to; one that changes, or was given in blocks, is what it is
                 boolean named = c.first.size != null && !c.placed() && c.with == null && (c.last == null || c.last.size == null && c.last.height == null);
                 boolean plain = c.first.size == null && c.first.height == null && !c.placed() && c.over == null && c.with == null && c.last == null;
-                List<String> who = Staging.subjects(c);
-                l.add(new Take(c.from, c.to, c.name, named ? c.first.size : plain ? Take.Size.MEDIUM : Take.Size.ANY, t -> s.camera(t, false), t -> who, tags));
+                List<String> who = new ArrayList<>(Staging.subjects(c));
+                who.removeIf(n -> !s.here(n));
+                // a pan that lands out of a blur, a face that comes out from behind something: what they break, they break on purpose
+                if (c.move != null && c.move.startsWith("whip")) for (String r : List.of("cam.turn", "comp.frame", "comp.edge", "sight.primary")) tags.add("break:" + r);
+                if (c.move != null && c.move.startsWith("reveal")) for (String r : List.of("comp.frame", "comp.edge", "sight.primary", "size.intent")) tags.add("break:" + r);
+                if (c.group()) tags.add("dominant");
+                if (film.live != null && l.isEmpty() && c.with != null) tags.add("establishing");
+                l.add(new Take(c.from, c.to, c.name, named ? c.first.size : plain ? Take.Size.MEDIUM : Take.Size.ANY, camera, t -> who, tags));
             }
             return l;
         }
@@ -261,9 +386,10 @@ public final class FilmCheck {
             Map<String, Subject> m = new LinkedHashMap<>();
             for (Film.Role r : film.cast.values()) {
                 Stage.Body b = s.body(r.name, t), was = s.body(r.name, t - 0.5F), next = s.body(r.name, t + 0.5F);
-                Subject x = r.thing ? Subject.object(r.name, b.part("middle"), b.height()) : Subject.person(r.name, b.eyesAt(), b.feet(), b.height(), b.yaw()).head(b.head());
+                // (one who has fallen has no side of the line any more)
+                Subject x = r.thing || film.live != null && b.down() && !r.name.equals(film.cut(t).on) ? Subject.object(r.name, b.part("middle"), b.height()) : Subject.person(r.name, b.eyesAt(), b.feet(), b.height(), b.yaw()).head(b.head());
                 x = x.moving(next.feet().subtract(was.feet()));
-                boolean here = r.kind == Film.Kind.VIEWER ? film.showViewer : r.kind != Film.Kind.ACTOR || s.shown(r.name, t);
+                boolean here = film.live != null ? s.here(r.name) : r.kind == Film.Kind.VIEWER ? film.showViewer : r.kind != Film.Kind.ACTOR || s.shown(r.name, t);
                 m.put(r.name, here ? x : x.hidden());
             }
             return m;
@@ -276,7 +402,7 @@ public final class FilmCheck {
         public List<Solid.Body> bodies(float t) {
             List<Solid.Body> l = new ArrayList<>();
             for (Film.Role r : film.cast.values()) {
-                if (r.kind == Film.Kind.VIEWER ? !film.showViewer : r.kind == Film.Kind.ACTOR && !s.shown(r.name, t)) continue;
+                if (film.live != null ? !s.here(r.name) : r.kind == Film.Kind.VIEWER ? !film.showViewer : r.kind == Film.Kind.ACTOR && !s.shown(r.name, t)) continue;
                 Stage.Body b = s.body(r.name, t);
                 l.add(new Solid.Body(r.name, b.feet(), b.yaw(), b.width(), b.width(), 0, b.height()));
             }
