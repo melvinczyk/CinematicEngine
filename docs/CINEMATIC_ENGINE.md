@@ -83,7 +83,7 @@ A fight whose cutscenes follow a synced state (Papon's) starts its own on each c
 negative id, `ClientScenes.stop(id)` when the state is over. Its script answers `skippable` false (there is no server scene to vote on),
 `keepsMusic` true if the song on stage plays on through it, and `untouched` true if its free, exact shots are to stand exactly where it says.
 
-## Live scenes (2.0.0)
+## Live scenes (1.11.0)
 
 A film with a `live` block films what really happens (docs/SCENE_FILES.md, **A live scene**; how to write a good one: docs/SHOT_COOKBOOK.md). Under it:
 

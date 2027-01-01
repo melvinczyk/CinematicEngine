@@ -24,6 +24,8 @@ final class Rehearsal implements Stage {
     static final List<String> GROUNDS = List.of("open", "pillars", "room", "trees");
 
     /** One of the cast, and all that became of them. */
+    private static final int ALIVE = Integer.MIN_VALUE;
+
     private final class Body {
         final Film.Role role;
         final double height, eyes, width, head;
@@ -35,7 +37,8 @@ final class Rehearsal implements Stage {
         float yaw;
         double up;
         double health = 1;
-        int struck = -99, hurt = -99, dead = -1, wait;
+        /** The tick of the scene they died on (one before it began too), and where that is among their places. */
+        int struck = -99, hurt = -99, dead = ALIVE, laid = -1, wait;
         double round;
         boolean low;
         final List<int[]> marks = new ArrayList<>();
@@ -54,10 +57,10 @@ final class Rehearsal implements Stage {
 
         Stage.Body now() {
             Stage.Body b = new Stage.Body(at, yaw, height, eyes, width, head);
-            return dead < 0 ? b : b.fallen(t - dead);
+            return alive() ? b : b.fallen(t - dead);
         }
 
-        boolean alive() { return dead < 0; }
+        boolean alive() { return dead == ALIVE; }
 
         void face(Vec3 to, float most) {
             Vec3 d = to.subtract(at);
@@ -275,7 +278,7 @@ final class Rehearsal implements Stage {
             }
             if (++quiet == film.live.calm) happens("calm", "");
             // (a scene that waits for nothing waits for the calm)
-            if (!director.ended() && (t >= film.live.most - film.live.linger || film.live.until.isEmpty() && quiet >= film.live.calm && t >= film.live.least)) finish();
+            if (!director.ended() && (t >= film.live.most - film.live.linger || take != null && t >= take.getAsJsonArray("ticks").size() - film.live.linger || film.live.until.isEmpty() && quiet >= film.live.calm && t >= film.live.least)) finish();
             if (director.tick(t)) for (Body b : bodies.values()) {
                 Stage.Body was = b.real.get(Math.max(0, t - 1 + before));
                 b.operator.snap(was, b.now());
@@ -300,13 +303,16 @@ final class Rehearsal implements Stage {
         }
     }
 
-    private static void mark(Body b, String what) {
+    private void mark(Body b, String what) {
         // (its count of ticks as it is put away at the end of this one)
         int t = b.real.size();
         if (what.equals("strike")) b.struck = t;
         else if (what.equals("hurt")) b.hurt = t;
-        else if (what.equals("death")) b.dead = t;
-        b.marks.add(new int[]{t, b.struck, b.hurt, b.dead});
+        else if (what.equals("death")) {
+            b.laid = t;
+            b.dead = this.t;
+        }
+        b.marks.add(new int[]{t, b.struck, b.hurt, b.laid});
     }
 
     private void act() {
@@ -379,7 +385,6 @@ final class Rehearsal implements Stage {
         foe.up = Math.max(foe.up, 0.3 * Mth.clamp(weight, 0.1, 1.5));
         happens("hurt", foe.role.name);
         if (foe.health > 0) return;
-        foe.dead = t;
         mark(foe, "death");
         happens("death", foe.role.name);
     }
@@ -391,7 +396,7 @@ final class Rehearsal implements Stage {
             Vec3 way = foe.at.subtract(b.at).multiply(1, 0, 1);
             b.face(foe.at, 360);
             b.struck = t - 3;
-            b.marks.add(new int[]{b.real.size() - 3, b.real.size() - 3, b.hurt, b.dead});
+            b.marks.add(new int[]{b.real.size() - 3, b.real.size() - 3, b.hurt, b.laid});
             foe.going = way.normalize().scale(0.45);
             foe.up = 0.3;
             break;
@@ -489,7 +494,7 @@ final class Rehearsal implements Stage {
     @Override
     public boolean gone(Film.Role r) {
         Body b = bodies.get(r.name);
-        return b != null && b.dead >= 0 && t - b.dead > LiveWorld.LEFT;
+        return b != null && !b.alive() && t - b.dead > LiveWorld.LEFT;
     }
 
     /** The world is drawn a tick behind itself, between the last it knows and the one before: so is this. */

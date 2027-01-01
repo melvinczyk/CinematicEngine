@@ -114,7 +114,7 @@ A live scene is not storyboarded; it is **staffed**. You give the director a cam
 **Two or three shots for the time between are too few, and ten are too many**: they are never seen twice and the scene has no face of its own. Five to ten in all.
 
 **What makes it good**
-- Write shots that are right **wherever** people stand: `full` and wider for anything that moves, `medium` for a stagger, `close` only for somebody who stands still.
+- Write shots that are right **wherever** people stand: `full` and wider for anything that moves, `medium` for a stagger, `close` (and so `loom`, unless you give it a `size`) only for somebody who stands still.
 - Leave `angle` out of `with` and `over` shots: the side is worked out from where they are.
 - Not everything that happens deserves a cut. `hurt` in a fast fight comes twice a second: give its shots a `weight` under 1, or let only the hero's count.
 - A mod knows what the engine cannot see (a second phase, a parry, a stolen crown). Tell it: `Films.signal(...)`. One signal filmed well is worth ten hits.

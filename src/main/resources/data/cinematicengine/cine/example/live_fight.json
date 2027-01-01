@@ -15,7 +15,7 @@
     { "name": "the boss is hit", "when": "hurt:boss", "on": "boss", "size": "medium", "angle": 35, "tilt": 14, "for": "2s", "weight": 0.6, "do": [ { "punch": 4 } ] },
     { "name": "the hero is hit", "when": "hurt:hero", "on": "hero", "size": "full", "angle": -35, "tilt": -14, "for": "2.5s", "do": [ { "shake": 0.5, "for": 10 } ] },
     { "name": "nearly done", "when": "low:hero", "on": "hero", "style": "small", "for": "2.5s", "once": true, "do": [ { "vignette": 0.6, "over": 10 } ] },
-    { "name": "the second phase", "when": "phase", "on": "boss", "style": "loom", "move": "push_in", "for": "3s",
+    { "name": "the second phase", "when": "phase", "on": "boss", "style": "loom", "size": "medium", "move": "push_in", "amount": 0.5, "for": "3s",
       "do": [ { "sound": "minecraft:entity.ravager.roar", "pitch": 0.6, "volume": 2 }, { "shake": 0.8, "for": 24 } ] },
     { "name": "he falls", "when": "death:boss", "on": "boss", "size": "full", "tilt": 10, "move": "pull_out", "for": "3s", "do": [ { "shake": 0.4, "at": 16, "for": 16 } ] }
   ],

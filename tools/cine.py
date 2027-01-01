@@ -83,12 +83,37 @@ def main():
     sys.exit(r.returncode)
 
 
+def vanilla():
+    """The game's own sounds, from the assets ForgeGradle or the launcher has downloaded: {event: file}."""
+    for home in (Path.home() / ".gradle/caches/forge_gradle/assets", Path.home() / "Library/Application Support/minecraft/assets", Path.home() / ".minecraft/assets",
+                 Path(os.environ.get("APPDATA", "-")) / ".minecraft/assets"):
+        listed = home / "indexes" / "5.json"    # 1.20.1's
+        if not listed.is_file():
+            continue
+        has = json.loads(listed.read_text())["objects"]
+        where = lambda k: home / "objects" / has[k]["hash"][:2] / has[k]["hash"] if k in has else None
+        table = where("minecraft/sounds.json")
+        if not table or not table.is_file():
+            continue
+        events, found = json.loads(table.read_text()), {}
+        for name, e in events.items():
+            first = (e.get("sounds") or [None])[0]
+            if isinstance(first, dict) and first.get("type") == "event":
+                first = (events.get(first["name"].split(":")[-1], {}).get("sounds") or [None])[0]
+            path = first.get("name") if isinstance(first, dict) else first
+            file = where(f"minecraft/sounds/{path.split(':')[-1]}.ogg") if path else None
+            if file:
+                found["minecraft:" + name] = file
+        return found
+    return {}
+
+
 def score(clip, roots):
-    """Lays the sounds of a clip under it: those whose files are in the resources known here (a voice bank's lines, a mod's own sounds)."""
+    """Lays the sounds of a clip under it: those whose files are in the resources known here (a voice bank's lines, a mod's own sounds) or are the game's."""
     listed = Path(str(clip) + ".sounds.json")
     heard = json.loads(listed.read_text())
     listed.unlink()
-    index = {}
+    index = vanilla()
     for r in roots:
         for f in r.glob("assets/*/sounds.json"):
             ns = f.parent.name
@@ -115,7 +140,7 @@ def score(clip, roots):
         cmd += ["-i", str(file)]
         long = f",atrim=0:{h['ticks'] / 20}" if h["ticks"] else ""
         mix.append(f"[{i + 1}:a]aresample=44100,asetrate={int(44100 * h['pitch'])},aresample=44100{long},volume={h['volume']},adelay={h['at'] * 50}:all=1[s{i}]")
-    mix.append("".join(f"[s{i}]" for i in range(len(use))) + f"amix=inputs={len(use)}:normalize=0[a]")
+    mix.append("".join(f"[s{i}]" for i in range(len(use))) + f"amix=inputs={len(use)}:normalize=0,alimiter=limit=0.95,apad[a]")
     done = clip.with_suffix(".sound.mp4")
     if subprocess.run([*cmd, "-filter_complex", ";".join(mix), "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-shortest", str(done)]).returncode == 0:
         done.replace(clip)

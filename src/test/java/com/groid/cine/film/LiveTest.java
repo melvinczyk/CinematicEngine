@@ -83,6 +83,17 @@ class LiveTest {
         }
     }
 
+    /** A scene that begins on the last blow begins with somebody dead, and they stay so. */
+    @Test
+    void theFallenStayDown() throws Exception {
+        for (int seed = 0; seed < 8; seed++) {
+            Rehearsal r = Rehearsal.run(example("finishing_blow"), seed, null, null, null);
+            Film.Role fallen = r.film.cast.get("fallen"), victor = r.film.cast.get("victor");
+            for (float t = 30; t < r.film.length(); t += 20) assertTrue(r.real(fallen, t).down() && !r.real(victor, t).down(), "run " + seed + " at " + t);
+            assertTrue(r.gone(fallen));
+        }
+    }
+
     @Test
     void aRecordedFightIsFilmed() throws Exception {
         StringBuilder ticks = new StringBuilder();
