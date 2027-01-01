@@ -56,6 +56,14 @@ public interface CineScript {
     /** Over the letterbox: title cards and the like. */
     default void hud(SceneCtx c, GuiGraphics g, int w, int h, float partial) {}
 
+    /** Over everything, the fade to black too: a name on black, the last words. */
+    default void hudOver(SceneCtx c, GuiGraphics g, int w, int h, float partial) {}
+
+    /** How much of the picture's height each of its two bars takes, in a window {@code w} by {@code h}. */
+    default float bar(SceneCtx c, int w, int h) {
+        return 0.11F;
+    }
+
     /** The world's fog through the scene, or null to leave it alone. */
     @Nullable
     default Fog fog(SceneCtx c, float partial) {

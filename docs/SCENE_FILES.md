@@ -6,7 +6,7 @@ it to the viewers as it starts, and `/cine reload` reads an edited one at once.
 ## Five minutes
 
 ```bash
-python3 tools/cine.py new   mypack/data/mymod/cine/golem_wakes.json          # from an example: boss_intro, conversation, place, faceoff, angles,
+python3 tools/cine.py new   mypack/data/mymod/cine/golem_wakes.json          # from an example: boss_intro, conversation, place, faceoff, angles, lost_signal,
                                                                             # or a live one: live_fight, finishing_blow, meeting, party
 python3 tools/cine.py check mypack/data/mymod/cine/golem_wakes.json          # what is wrong, and which field puts it right
 python3 tools/cine.py frames mypack/data/mymod/cine/golem_wakes.json         # a picture of every shot
@@ -52,6 +52,12 @@ never under the floor, off the walls, never dead still. Every number below is on
 | `quiet` | The world's own sounds are silent. |
 | `music` | Music playing goes on under it (default: it stops). |
 | `skippable` | Viewers may hold the key to skip (default true). |
+| `ratio` | The picture's width to its height between the black bars: 2.2 is a cinema's, 1.78 none on most screens. Left out: the engine's own bars. |
+| `subtitles` | `"named"` (default), or `"film"`: lines alone in the lower bar, leaning, in the speaker's `color`, with no name. |
+| `font` | The font of its subtitles and `words`, from a resource pack (`"mymod:type"`). |
+| `hour` | The hour its sky shows, whatever the world's: `dawn`, `morning`, `noon`, `afternoon`, `dusk`, `night`, `midnight`, or 0 to 24000. |
+| `weather` | The same for the weather: `clear`, `rain`, `thunder`. |
+| `stepped` | Its posed actors move in this many poses a second: stop motion. Under 20 it looks like lag to most people: only for a film that is about that look. |
 | `live` | It films what really happens instead of playing a script: **A live scene**, below. |
 | `set` | Solid parts the checker should know of: `[{"box": [front, right, up, front, right, up]}]`. Not drawn. |
 
@@ -67,6 +73,7 @@ Each is one of:
 | `"is": "given"` | The same, for anybody: a player or a mob. |
 | `"nearest": "minecraft:villager"` | The real one nearest the anchor. |
 | `"entity": "minecraft:pillager"` | An actor only this scene has. It can walk, look, fall; real bodies are moved by a `command` or their mod. |
+| `"skin": "minecraft:entity/player/wide/alex"` | An actor made from a player skin, who can be posed and has a face: **Actors who act**, below. |
 | `"player": "Name"` | An actor with a player's skin, from a cast a mod has registered (`PlayerActor.cast`). |
 
 | Field | |
@@ -81,10 +88,43 @@ Each is one of:
 Actors only: `scale`; `nbt` (`"{Size:3}"`); `holding` (an item id); `wearing` (item ids); `light` (0 to 15, at least so lit); `ghost` (a colour: see-through and
 glowing); `ground` (set down on the ground under it: default true unless it is placed `up` off it); `hidden` (until a `show`).
 
+## Actors who act
+
+An actor with a `skin` is a whole small puppet: elbows and knees bend, hands go where they are told, and, with `features`, eyes, lids, brows and mouth
+move. It breathes, blinks, sways, walks and talks by itself; a `pose` or a `face` lays over that.
+The camera knows where they will go in the whole shot: it does not follow a nod or a head that drops, and goes slowly after who really moves.
+
+`skin` is a texture (`"mymod:textures/actors/mira.png"`, `"minecraft:entity/player/slim/kai"`) or `"@hero"`: the own skin of the real player in that part.
+`slim`: three-pixel arms (known by itself for the game's own). `holding` and `off_hand`: item ids; `held_size` (1 as players hold it: 0.4 for something like a radio) and
+`held_turn` (`[x, y, z]` degrees in the hand). What they wear is painted on the skin.
+
+```json
+"mira": { "skin": "minecraft:entity/player/slim/kai", "name": "Mira", "color": "#F4F1EA", "holding": "minecraft:echo_shard",
+          "features": { "eyes": [[1, 3.7], [5, 3.7]], "eye_size": [2, 1.6], "iris": "#3F7F6A", "brow": "#8A6A30", "mouth": [3, 6, 2] } }
+```
+
+`features`, on the face's 8 by 8 pixels, from its top left: `eyes` (the corner of each, default `[[1, 4], [5, 4]]`), `eye_size` (default `[2, 1]`; 1.6 high
+acts better), `white`, `iris`, `brow` (colours; `"brow": "none"`), `lid` (default: the skin's own), `mouth` (`[x, y, width]`; without one the skin's stays).
+
+**`pose`**: `{ "pose": "mira", "as": "sit", "over": 10, "ease": "out" }`. `as` is a name, or a list laid one on the other (`["sit", "phone"]`). Each says only
+the joints that make it, and the rest stay as they were; `stand` lets go of everything.
+- Whole body: `stand`, `sit`, `sit_up`, `huddle`, `slump`, `kneel`, `kneel_one`, `crouch`, `lie`, `lie_face_down`, `hunch`, `proud`, `brace`.
+- Arms: `arms_down`, `phone`, `radio`, `hand_to_mouth`, `cover_face`, `hug_self`, `arms_crossed`, `hands_on_hips`, `point`, `reach`, `wave`, `raise`, `cheer`, `plead`, `aim`, `shrug`.
+- Joints, in degrees: `head`, `chest`, `body` are `[down or forward, turned to their right, leant to their right]`; `right_arm`, `left_arm`, `right_leg`, `left_leg` are
+  `[raised forward, out to the side, turned in]`; `right_elbow`, `left_elbow`, `right_knee`, `left_knee` how far they bend; `lift`, blocks off the ground; `tremble`, 0 to 1 (cold, fear, sobs).
+  `"free"` lets one go.
+- `right_hand`, `left_hand`: a place the hand is brought to and kept at, whatever the body does: `"mira.mouth"`, `{"from": "mira.mouth", "front": 0.2}`, `"jun.right_hand"`.
+
+Mob and `player` actors take the joints their model has (no elbows, knees or hands to a place).
+
+**`face`**: `{ "face": "mira", "as": "crying", "over": 12 }`: `calm`, `sad`, `crying`, `afraid`, `shocked`, `angry`, `shouting`, `determined`, `pain`, `tired`,
+`suspicious`, `happy`, `smirk`, `shut`; or, besides or instead: `lids` (1 shut), `squint`, `brows` (-1 down, 1 high), `slant` (-1 grief, 1 anger), `eyes_x`, `eyes_y`, `mouth`
+(1 a shout), `smile` (-1 to 1), `tears` (0.5 they stand, 1 they run). The mouth moves by itself while they have a line.
+
 ## Places
 
 - `[front, right, up]`: blocks from the anchor, on the scene's own axes. The front is the way the subject faces, or the command's `rotated`.
-- `"golem"`, or a part of them: `golem.eyes`, `golem.middle`, `golem.feet`, `golem.top` (`eyes`, `middle`, `feet`, `top`). `"anchor"` is the anchor.
+- `"golem"`, or a part of them: `golem.eyes`, `golem.middle`, `golem.feet`, `golem.top` (`eyes`, `middle`, `feet`, `top`, and `head`, `mouth`, `chest`, `right_hand`, `left_hand`: a posed actor's are where the pose has put them). `"anchor"` is the anchor.
 - `{"from": "golem", "front": 2, "right": 0, "up": 1}`: off somebody, on their own facing.
 - `{"world": [120, 64, -30]}`: a place in the world.
 
@@ -94,6 +134,7 @@ glowing); `ground` (set down on the ground under it: default true unless it is p
 |---|---|
 | `on` | Who it is of. |
 | `size` | `establishing`, `wide`, `full` (head to foot), `medium` (the default), `close`, `extreme`, `insert` (a thing), or the frame's height in blocks. |
+| `part` | The shot is of this part of them (`right_hand`, `feet`, `mouth`...), as an insert: a hand on a radio, boots in the snow. `size` in blocks if the default is not it. |
 | `angle` | Where the camera stands round them: `front` 0, `front_right` 35, `right` 90, `back_right` 145, `back` 180, `back_left` -145, `left` -90, `front_left` -35, or degrees (+ their right). Default 30. **Keep its sign from shot to shot**, or they turn round on the screen. |
 | `tilt` | Degrees: + from below (power), - from above (small). |
 | `place` | Where on the screen: `left`, `center`, `right`, or `[x, y]` from -1 to 1. Default: on a third, looking into the open side. |
@@ -110,7 +151,7 @@ glowing); `ground` (set down on the ground under it: default true unless it is p
 | `focus` | Who is sharp: what is nearer or farther goes soft. A `rack` passes it on. Not under a shader pack; the pictures do not show it. |
 | `to` | Instead of a `move`: any of `size`, `angle`, `tilt`, `place`, `lens`, `roll` (or `eye`, `look`) as they are at the end of the shot. |
 | `ease` | How the move goes: `inout` (default), `linear`, `in`, `out`, and the others of `Ease`. |
-| `float` | The breath in every shot: 1; 0 is locked off. `handheld`: 0.1 a little, 0.5 a run. |
+| `float` | The breath in every shot: 1; 0 is locked off. `handheld`: 0.1 a little, 0.5 a run, 1 a panic, as much of the picture in a close-up as in a wide. **Leave it out** unless the moment is a chase or a blow: a face is filmed from a tripod. |
 | `blend` | Ticks to ease in from the shot before, instead of a cut. |
 | `free` | Let through walls and floors (an overhead, a crane). |
 | `for` | How long. Left out: as long as its lines (or three seconds). |
@@ -208,8 +249,9 @@ Each is `{ "<what>": ..., "at": time }`, from the start of its shot (default 0; 
 | | |
 |---|---|
 | `say` | Words in the subtitle bar. `by` somebody else of the cast; `offscreen` if they are not meant to be seen; `for` (default: as long as it takes to read). Without an `at` it waits for the line before it. |
+| `through` | On a `say`, a `voice` or a `sound`: heard through a `radio`, a `phone`, a `wall`, `water`, or from `far`. |
 | `voice` | A recorded line, `"bank.line"`: heard, subtitled from the lang file (or by its `say`), as long as the recording. |
-| `sound` | A sound event. `volume` (over 1 carries farther), `pitch`; `where` (a place; without one it is heard everywhere). |
+| `sound` | A sound event. `volume` (over 1 carries farther), `pitch`; `through` (as for `say`); `where` (a place; without one it is heard everywhere). |
 | `loop` | A sound held `for` a time: `volume`, `pitch`, `where`, faded `in` and `out`. |
 | `title` | The boss card: the name, `under` it, `for` 90, `colors` `["#..", "#.."]` across the letters, `sting` (the thunder; default true). |
 | `card` | A place's name, low left, with `small` over it. |
@@ -219,6 +261,11 @@ Each is `{ "<what>": ..., "at": time }`, from the start of its shot (default 0; 
 | `tint` | A wash of colour at a `strength`, `over` 20; `"none"` takes it off. |
 | `vignette` | The dark edge, 0 to 1, `over` 20. |
 | `fog` | A colour, closing in to `far` blocks (from `near`), at a `strength`, `over` 20; `"none"` lifts it. |
+| `grade` | The picture's colours: `winter`, `night`, `dread`, `memory`, `golden`, `dream`, `noir`, `hell`, or `none`, at a `strength` (0 to 1), `over` 0. Or its parts: `saturation`, `contrast`, `exposure` (1 as it is), `warmth` (-1 blue, 1 amber), `lift` (raised blacks), `glow`, `grain`. |
+| `air` | What falls or hangs in it: `snow`, `blizzard`, `ash`, `embers`, `dust`, `rain`, or `none`; `amount` 1, `wind` `[front, right]` in blocks a second, `over` 20. Where the camera is, in any biome. |
+| `words` | Words in the middle of the screen, over a black one too: `size` (1 a subtitle's), `height` (-1 to 1), `color`, `in` 10, `out` 14, `for`. |
+| `image` | A picture from a resource pack (a logo): `size` its share of the screen's height, and as `words`. |
+| `pose`, `face` | How an actor holds themselves, and what their face shows: **Actors who act**. |
 | `shake` | How hard (0.3 a step, 1 a blow), `for` 20. |
 | `punch` | The lens jumps in this many degrees and settles: on a blow, a word. |
 | `particles` | A particle, as `/particle` takes it. `where`, `count`, `spread`, `speed`; `for` a time, `every` so many ticks. |
@@ -242,11 +289,15 @@ Each is `{ "<what>": ..., "at": time }`, from the start of its shot (default 0; 
 /cine signal <name> [<entity>]               a live scene here is told of it
 /cine record <name> <seconds> <entity> [<entities>]   a real fight written down, for cine.py --take
 /cine check <film> [<entity>]                the checker, here, against the blocks that are really there
+/cine video <film> [on <entity>] [<fps>]     made into an .mp4 on your computer (run/cine_videos), picture by picture: no frame is dropped, whatever the shaders cost
 /cine reload | films
 /cine list | stop | pause | resume | step [ticks] | seek <tick> | view <id> | debug overlay|director|off
 ```
 
 Operators (level 2), command blocks and datapack functions.
+
+`/cine video` needs ffmpeg, the picture's size is the window's, and it runs at its own pace, silent; the film's `command`s are not run. Then
+`python3 tools/cine.py sound <the .mp4>` lays its voices and sounds under it (`--assets DIR` for a mod's own).
 
 ## In Java
 
@@ -264,6 +315,7 @@ Films.play(golem, "mymod:golem_wakes");                                         
 Films.spec(level, "mymod:golem_wakes", pos, yaw, golem).ticker(...).onEnd(this::release).start();   // all a SceneSpec can do
 ```
 
+Posed actors: `.puppet("mira", "minecraft:entity/player/slim/kai", r -> ...)`, and on a shot `.pose("mira", 10, "sit")`, `.face("mira", "crying", 12)`, `.grade("winter")`, `.air("snow", 1)`, `.words("LOST SIGNAL", 3, 60)`.
 Real players and live scenes: `.player("hero")`, `.given("boss")`, `.live("play", "death:boss")`, and on a shot `.when("hurt:boss")`, `.style("loom")`.
 
 `onEnd` always runs, a skip, a broken film and a stopping server included. For what a film cannot do (an effect of your own, a set piece), hang it on an
@@ -281,4 +333,5 @@ It films the scene on a bare floor and has the critic look at every half tick: i
 people change sides, are lines cut off, are shots too short, too long, all alike (docs/DIRECTING.md). Each finding names its shot, its tick and the field
 that puts it right. `FAIL` is wrong; `WARN` is worth a look (`--strict` fails on it). A pass is not a good scene: **look at the pictures** (`frames`).
 
-It cannot see light, textures, animation or the world's blocks (`/cine check` in the game sees the blocks).
+It sees posed actors, their faces, the snow, the fog and the grade (in `frames` and `clip`) much as the game draws them, the skin too if the game or `--assets DIR` has it.
+It cannot see light, other textures, animation or the world's blocks (`/cine check` in the game sees the blocks).

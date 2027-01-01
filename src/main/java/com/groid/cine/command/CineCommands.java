@@ -38,6 +38,7 @@ import java.util.List;
  * cine signal &lt;name&gt; [&lt;entity&gt;]               tells the live scenes here that something has happened
  * cine record &lt;name&gt; &lt;seconds&gt; &lt;entity&gt; [&lt;entities&gt;]   writes down a real fight, for cine.py --take
  * cine check &lt;film&gt; [&lt;entity&gt;]                 what is wrong with it, filmed here among these blocks
+ * cine video &lt;film&gt; [on &lt;entity&gt;] [&lt;fps&gt;]   made into an .mp4 on the operator's own computer, picture by picture
  * cine reload                                  reads the film files again (as /reload does, and nothing else)
  * cine films                                   every film
  * cine list | stop | pause | resume | step | seek | view | debug
@@ -69,6 +70,10 @@ public final class CineCommands {
                         .then(Commands.argument("others", EntityArgument.entities()).executes(ctx -> record(ctx, people(ctx, true))))))));
         cine.then(Commands.literal("check").then(film().executes(ctx -> check(ctx, null))
                 .then(Commands.argument("entity", EntityArgument.entity()).executes(ctx -> check(ctx, EntityArgument.getEntity(ctx, "entity"))))));
+        cine.then(Commands.literal("video").then(film().executes(ctx -> video(ctx, null, 30))
+                .then(Commands.argument("fps", IntegerArgumentType.integer(20, 120)).executes(ctx -> video(ctx, null, IntegerArgumentType.getInteger(ctx, "fps"))))
+                .then(Commands.literal("on").then(Commands.argument("entity", EntityArgument.entity()).executes(ctx -> video(ctx, EntityArgument.getEntity(ctx, "entity"), 30))
+                        .then(Commands.argument("fps", IntegerArgumentType.integer(20, 120)).executes(ctx -> video(ctx, EntityArgument.getEntity(ctx, "entity"), IntegerArgumentType.getInteger(ctx, "fps"))))))));
         cine.then(Commands.literal("reload").executes(ctx -> {
             int n = Films.reload(ctx.getSource().getServer().getResourceManager());
             ctx.getSource().sendSuccess(() -> Component.literal(n + " film(s) read."), true);
@@ -179,6 +184,17 @@ public final class CineCommands {
         ActiveScene s = spec.start();
         if (from > 0) SceneManager.seek(s, Math.min(from, f.length() - 1));
         src.sendSuccess(() -> Component.literal("\"" + f.id + "\", " + f.length() / 20F + " s."), true);
+        return 1;
+    }
+
+    /** Given to whoever asks to make by themselves: nobody else sees it, and the world is not touched (its commands are not run). */
+    private static int video(CommandContext<CommandSourceStack> ctx, @Nullable Entity on, int fps) throws CommandSyntaxException {
+        CommandSourceStack src = ctx.getSource();
+        ServerPlayer to = src.getPlayer() != null ? src.getPlayer() : src.getServer().isSingleplayer() && !src.getServer().getPlayerList().getPlayers().isEmpty() ? src.getServer().getPlayerList().getPlayers().get(0) : src.getPlayerOrException();
+        Film f = find(ctx);
+        if (f == null) return 0;
+        Vec3 at = on == null ? src.getPosition() : on.position();
+        com.groid.cine.net.CineNet.send(to, new com.groid.cine.net.CineNet.Video(f.id, f.json().toString(), on == null ? -1 : on.getId(), at, on == null ? src.getRotation().y : on.getYRot(), fps, java.util.Map.of()));
         return 1;
     }
 

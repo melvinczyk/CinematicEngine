@@ -45,12 +45,23 @@ interface Stage {
     /** How much of the way from {@code from} to {@code to} is clear of blocks: 1 all of it. */
     default double reach(Vec3 from, Vec3 to) { return 1; }
 
-    /** Somebody at a moment. {@code head}: chin to crown, which a shot's size is measured by. */
-    record Body(Vec3 feet, float yaw, double height, double eyes, double width, double head) {
-        Vec3 eyesAt() { return feet.add(0, eyes, 0); }
+    /**
+     * Somebody at a moment. {@code head}: chin to crown, which a shot's size is measured by. {@code parts}: for one with a posture of its own, where each part of
+     * it is from its feet; null: it stands straight.
+     */
+    record Body(Vec3 feet, float yaw, double height, double eyes, double width, double head, @Nullable java.util.function.Function<String, Vec3> parts) {
+        Body(Vec3 feet, float yaw, double height, double eyes, double width, double head) { this(feet, yaw, height, eyes, width, head, null); }
+
+        /** The same body, in a posture. */
+        Body with(java.util.function.Function<String, Vec3> parts) { return new Body(feet, yaw, Math.max(0.3, parts.apply("top").y), parts.apply("eyes").y, width, head, parts); }
+
+        Vec3 eyesAt() { return parts != null ? feet.add(parts.apply("eyes")) : feet.add(0, eyes, 0); }
 
         Vec3 part(@Nullable String part) {
+            if (parts != null && part != null && !part.equals("feet")) return feet.add(parts.apply(part));
             return switch (part == null ? "eyes" : part) {
+                case "mouth" -> feet.add(Vec3.directionFromRotation(0, yaw).scale(head * 0.55)).add(0, eyes - head * 0.3, 0);
+                case "chest" -> feet.add(0, height * 0.68, 0);
                 case "feet" -> feet;
                 case "middle" -> feet.add(0, height / 2, 0);
                 case "top" -> feet.add(0, height, 0);
@@ -65,7 +76,7 @@ interface Stage {
         }
 
         /** Lying where they fell. */
-        boolean down() { return height < head * 4; }
+        boolean down() { return parts == null && height < head * 4; }
 
         /** What a shot's size is of: the whole height of a person with this face. */
         double frame() { return head * com.groid.cine.sim.Subject.HEADS; }

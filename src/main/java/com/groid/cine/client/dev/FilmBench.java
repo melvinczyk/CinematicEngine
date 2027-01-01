@@ -34,9 +34,10 @@ final class FilmBench {
 
     private FilmBench() {}
 
-    private static void say(boolean ok, String what) {
+    private static Void say(boolean ok, String what) {
         if (!ok) wrong++;
         CinematicEngine.LOG.info("[bench] {} {}", ok ? "ok" : "WRONG", what);
+        return null;
     }
 
     private static int run(MinecraftServer s, String line) {
@@ -44,16 +45,16 @@ final class FilmBench {
     }
 
     /** One tick; true when all is done. */
-    static boolean tick(Minecraft mc, MinecraftServer server) {
-        if (!laid) lay(mc, server);
+    static boolean tick(Minecraft mc, MinecraftServer server, boolean posed) {
+        if (!laid) lay(mc, server, posed);
         BooleanSupplier now = STEPS.peek();
         if (now == null) {
             CinematicEngine.LOG.info("[bench] films: {}", wrong == 0 ? "all ok" : wrong + " WRONG");
             return true;
         }
         waited++;
-        if (now.getAsBoolean() || waited > 900) {
-            if (waited > 900) say(false, "a step never ended (" + STEPS.size() + " left)");
+        if (now.getAsBoolean() || waited > 1200) {
+            if (waited > 1200) say(false, "a step never ended (" + STEPS.size() + " left)");
             STEPS.poll();
             waited = 0;
         }
@@ -127,9 +128,59 @@ final class FilmBench {
 
     private static int shots(String key) { return Films.get(key).json().getAsJsonArray("shots").size(); }
 
-    private static void lay(Minecraft mc, MinecraftServer server) {
+    /** The trees the scene is set among (its "set"), in the snow; then it is played, and made into a video. */
+    private static void posed(Minecraft mc, MinecraftServer server) {
+        STEPS.add(() -> {
+            run(server, "kill @e[type=!player]");
+            run(server, "fill -18 -61 46 34 -61 100 minecraft:snow_block");
+            // (front, right) of each: the scene's front is south, its right west
+            for (int[] t : new int[][]{{-1, 0}, {6, -8}, {-7, 5}, {-8, -6}, {14, 1}, {16, -7}, {13, 8}, {20, -3}, {19, 5}, {9, 11}, {-4, -11}, {-5, 11}, {-12, 2}, {-13, -5}, {-12, 9}, {-9, -12}, {-16, 6}, {-17, -2}, {-11, 15}, {-3, 16}, {3, 15}, {-15, -10}, {3, -14}, {-2, -17}, {-18, 13}}) {
+                int x = 8 - t[1], z = 72 + t[0];
+                run(server, "fill " + (x - 2) + " -54 " + (z - 2) + " " + (x + 2) + " -53 " + (z + 2) + " minecraft:spruce_leaves[persistent=true]");
+                run(server, "fill " + (x - 1) + " -52 " + (z - 1) + " " + (x + 1) + " -50 " + (z + 1) + " minecraft:spruce_leaves[persistent=true]");
+                run(server, "fill " + x + " -60 " + z + " " + x + " -51 " + z + " minecraft:spruce_log");
+            }
+            run(server, "gamemode spectator @a");
+            run(server, "tp @a 8.5 -40 72.5");
+            return true;
+        });
+        STEPS.add(() -> waited > 40);
+        STEPS.add(() -> say(run(server, "cine check cinematicengine:example/lost_signal") == 1, "check lost_signal among the trees") == null);
+        STEPS.add(() -> run(server, "cine play cinematicengine:example/lost_signal") == 1);
+        int[] last = {-1};
+        STEPS.add(() -> {
+            SceneCtx c = ClientScenes.ctx();
+            if (c != null) last[0] = c.t();
+            return ended() && last[0] > 900;
+        });
+        java.io.File made = new java.io.File(mc.gameDirectory, "cine_videos/cinematicengine_example_lost_signal.mp4"), heard = new java.io.File(made.getPath() + ".sounds.json");
+        STEPS.add(() -> {
+            heard.delete();
+            return run(server, "cine video cinematicengine:example/lost_signal 60") == 1;
+        });
+        STEPS.add(() -> {
+            if (waited % 200 == 0) waited = 6;
+            if (waited < 5 || com.groid.cine.client.Video.on() || !heard.exists()) return false;
+            say(made.length() > 500_000, "a video of it: " + made.length() / 1024 + " kB");
+            say(ClientScenes.ctx() == null, "and the game goes on after it");
+            return true;
+        });
+    }
+
+    private static void lay(Minecraft mc, MinecraftServer server, boolean posed) {
         laid = true;
         mc.options.chatVisibility().set(net.minecraft.world.entity.player.ChatVisiblity.HIDDEN);
+        if (posed) {
+            // (what a plain scene costs here, to hold it against)
+            STEPS.add(() -> {
+                run(server, "tp @a 8.5 -60 84.5");
+                return true;
+            });
+            STEPS.add(() -> waited > 20);
+            play(mc, server, "place", "");
+            posed(mc, server);
+            return;
+        }
         Films.onEvent("bench", (s, t) -> serverEvent++);
         FilmScript.onEvent("bench", c -> clientEvent++);
         Films.register(Film.of("bench:cues").actor("cow", "minecraft:cow", r -> r.at(0, 0, 0))
@@ -149,6 +200,8 @@ final class FilmBench {
         play(mc, server, "conversation", "");
         play(mc, server, "place", "");
         play(mc, server, "angles", "");
+        posed(mc, server);
+        STEPS.add(() -> run(server, "gamemode creative @a") >= 0);
         String golem = "summon minecraft:iron_golem ~ ~ ~-3 {Tags:[a]}", zombie = "summon minecraft:zombie ~ ~ ~3 {Tags:[b],Health:60f,Attributes:[{Name:'generic.max_health',Base:60}],ArmorItems:[{},{},{},{id:'minecraft:iron_helmet',Count:1b}]}";
         live(mc, server, "live_fight", golem + ";" + zombie, " on @e[tag=a,limit=1] with @e[tag=b,limit=1]", t -> {
             if (t == 60) say(run(server, "cine signal phase @e[tag=a,limit=1]") == 1, "a live scene is told of a phase");

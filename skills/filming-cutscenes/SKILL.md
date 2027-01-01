@@ -13,6 +13,7 @@ cuts, camera moves, what the checker measures). This skill is what neither of th
 
 - `docs/SHOT_COOKBOOK.md` (the engine's repository): what to film for a given moment, ready to paste. **Look the moment up before inventing a shot.**
 - `references/live.md`: a scene of what really happens: a running fight, a finishing blow, players talking. **Read it before writing one.**
+- `references/intimate.md`: a scene carried by a face: grief, a call, a confession, a teaser. Poses, eyes, hands, snow, grade. **Read it before writing one.**
 - `references/craft.md`: pace, acting, faces, voices, captions, music, sound, crowds, light, effects. **Read it before writing the beats.**
 - `references/building.md`: starting from nothing, film or Java, rigs, voices, songs, a scene in the middle of a fight. **Read it before the first asset or class.**
 - `references/preview-and-game.md`: the offline preview, the checks, and every way the game has differed from it. **Read it before building the preview, and

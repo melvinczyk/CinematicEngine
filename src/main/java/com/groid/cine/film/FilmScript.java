@@ -200,6 +200,7 @@ public final class FilmScript implements CineScript {
     @Nullable
     private Entity actor(Film.Role r) {
         Entity e = actors.get(r.name);
+        if (r.skin != null) return null;
         if (e != null && e.level() == Minecraft.getInstance().level) return e;
         e = r.player != null ? PlayerActor.get(r.player) : Ghost.actor(r.entity.contains(":") ? r.entity : "minecraft:" + r.entity, film.id + "/" + r.name);
         if (e == null) {
@@ -252,6 +253,8 @@ public final class FilmScript implements CineScript {
         Film.Cut now = film.cut(t);
         Shot s = film.live != null ? flown(director(c).shot(t, true)) : staging(c).camera(t, true);
         if (s != null) focus(staging(c), s, t);
+        com.groid.cine.client.GradeFx.set(film.grade(t));
+        sky(c);
         boolean cut = now != frameCut && now.blend == 0;
         frameCut = now;
         return s == null ? null : s.withCut(cut);
@@ -260,6 +263,40 @@ public final class FilmScript implements CineScript {
     @Override
     @Nullable
     public Shot preview(SceneCtx c, float time) { return film.live == null ? staging(c).camera(time, false) : film.cuts.isEmpty() || time > c.t() + 1 ? null : flown(director(c).shot(time, false)); }
+
+    private float worldRain = -1, ourRain, worldThunder, ourThunder;
+    private long worldTime = -1;
+
+    /** The film's own hour and weather, put over the world's every frame (the server goes on telling of its own). */
+    private void sky(SceneCtx c) {
+        var level = c.mc().level;
+        if (level == null) return;
+        if (film.look.hour >= 0) {
+            long now = level.getDayTime(), ours = now - Math.floorMod(now, 24000L) + film.look.hour;
+            if (now != ours) {
+                worldTime = now;
+                level.getLevelData().setDayTime(ours);
+            }
+        }
+        if (film.look.weather == null) return;
+        float rain = level.getRainLevel(1), thunder = level.getThunderLevel(1);
+        if (worldRain < 0 || rain != ourRain) worldRain = rain;
+        if (worldRain == rain || thunder != ourThunder) worldThunder = thunder;
+        level.setRainLevel(ourRain = film.look.weather.equals("clear") ? 0 : 1);
+        level.setThunderLevel(film.look.weather.equals("thunder") ? 1 : 0);
+        ourThunder = level.getThunderLevel(1);
+    }
+
+    @Override
+    public void end(SceneCtx c) {
+        var level = c.mc().level;
+        if (level == null) return;
+        if (worldTime >= 0) level.getLevelData().setDayTime(worldTime);
+        if (worldRain >= 0) {
+            level.setRainLevel(worldRain);
+            level.setThunderLevel(worldThunder);
+        }
+    }
 
     /** The director has kept it off the walls: it is not to be turned round by them again. */
     @Nullable
@@ -320,7 +357,9 @@ public final class FilmScript implements CineScript {
 
     @Override
     public void preload(@Nullable SceneCtx c, CinePreload p) {
+        for (Film.Role r : film.cast.values()) if (r.skin != null && !r.skin.startsWith("@")) p.textures(com.groid.cine.fx.Puppet.texture(r.skin));
         for (Film.Cue q : film.cues) {
+            if (q.act == Film.Act.IMAGE) p.textures(com.groid.cine.fx.Puppet.texture(q.id));
             if (q.act == Film.Act.SOUND || q.act == Film.Act.LOOP) p.sound(q.id);
             else if (q.act == Film.Act.SAY && !q.id.isEmpty()) p.voice(q.id.substring(0, q.id.lastIndexOf('.')), q.id.substring(q.id.lastIndexOf('.') + 1));
         }
@@ -365,15 +404,16 @@ public final class FilmScript implements CineScript {
         switch (q.act) {
             case SAY -> {
                 String bank = q.id.isEmpty() ? "" : q.id.substring(0, q.id.lastIndexOf('.')), line = q.id.substring(q.id.lastIndexOf('.') + 1);
-                if (!bank.isEmpty()) CineSound.voice(bank, line, CineSound.VOICE_COPIES);
+                if (!bank.isEmpty()) CineSound.through(q.through, () -> CineSound.voice(bank, line, CineSound.VOICE_COPIES));
                 Component words = q.text != null ? text(q.text) : CineSound.text(bank, line);
                 Film.Role r = film.cast.get(q.who);
-                CineHud.say(r == null ? null : name(c, r), r == null ? 0xFFFFFF : r.color, words, q.ticks);
+                if (film.look.film) CineHud.subtitle(words.copy().withStyle(x -> lettered(x.withItalic(true).withColor(r == null ? 0xF2EDE4 : r.color))), q.ticks);
+                else CineHud.say(r == null ? null : name(c, r), r == null ? 0xFFFFFF : r.color, words, q.ticks);
             }
-            case SOUND -> {
+            case SOUND -> CineSound.through(q.through, () -> {
                 if (q.where == null) CineSound.flat(q.id, (float) q.amount, (float) q.pitch);
                 else CineSound.at(q.id, s.place(q.where, t, "eyes"), (float) q.amount, (float) q.pitch);
-            }
+            });
             case LOOP -> CineSound.ramp(q.id, q.where == null ? null : s.place(q.where, t, "eyes"),
                     x -> (float) q.amount * Mth.clamp(Math.min((x - q.at + 1) / Math.max(1, q.in), (q.end() - x) / Math.max(1, q.out)), 0, 1), x -> (float) q.pitch);
             case FLASH -> CineFx.flash(q.color, (float) q.amount, (float) q.amount / q.ticks);
@@ -391,6 +431,62 @@ public final class FilmScript implements CineScript {
             }
             default -> { }
         }
+    }
+
+    private net.minecraft.network.chat.Style lettered(net.minecraft.network.chat.Style s) {
+        ResourceLocation font = film.look.font == null ? null : ResourceLocation.tryParse(film.look.font);
+        return font == null ? s : s.withFont(font);
+    }
+
+    @Override
+    public float bar(SceneCtx c, int w, int h) { return (float) film.look.bar(w, h); }
+
+    /** Words and pictures in the middle of the screen, over the black as over the scene: worked out from the time, as the rest of it is. */
+    @Override
+    public void hudOver(SceneCtx c, net.minecraft.client.gui.GuiGraphics g, int w, int h, float partial) {
+        float t = c.time(partial);
+        for (Film.Cue q : film.cues) {
+            if (q.act != Film.Act.WORDS && q.act != Film.Act.IMAGE || t < q.at || t >= q.end()) continue;
+            float a = Mth.clamp(Math.min(q.in <= 0 ? 1 : (t - q.at) / q.in, q.out <= 0 ? 1 : (q.end() - t) / q.out), 0, 1);
+            if (a < 0.02F) continue;
+            float y = h * (0.5F - (float) q.near * 0.5F);
+            if (q.act == Film.Act.IMAGE) {
+                ResourceLocation at = com.groid.cine.fx.Puppet.texture(q.id);
+                float high = (float) (h * q.amount), wide = high * wide(at);
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+                g.setColor((q.color >> 16 & 255) / 255F, (q.color >> 8 & 255) / 255F, (q.color & 255) / 255F, a);
+                g.pose().pushPose();
+                g.pose().translate(w / 2F - wide / 2, y - high / 2, 0);
+                g.pose().scale(wide / 256, high / 256, 1);
+                g.blit(at, 0, 0, 0, 0, 256, 256, 256, 256);
+                g.pose().popPose();
+                g.setColor(1, 1, 1, 1);
+                continue;
+            }
+            var font = c.mc().font;
+            float scale = (float) q.amount * Math.max(1F, h / 260F);
+            var rows = font.split(text(q.text).copy().withStyle(x -> lettered(x.withItalic(film.look.film))), (int) (w * 0.8F / scale));
+            g.pose().pushPose();
+            g.pose().translate(w / 2F, y - rows.size() * 6 * scale, 0);
+            g.pose().scale(scale, scale, 1);
+            for (int i = 0; i < rows.size(); i++) g.drawString(font, rows.get(i), -font.width(rows.get(i)) / 2, i * 12, Math.max(8, (int) (a * 255)) << 24 | q.color & 0xFFFFFF, false);
+            g.pose().popPose();
+        }
+    }
+
+    /** A picture's width to its height. */
+    private final Map<ResourceLocation, Float> shapes = new HashMap<>();
+
+    private float wide(ResourceLocation at) {
+        return shapes.computeIfAbsent(at, k -> {
+            try (var in = Minecraft.getInstance().getResourceManager().open(k); var img = com.mojang.blaze3d.platform.NativeImage.read(in)) {
+                return img.getWidth() / (float) img.getHeight();
+            } catch (Exception e) {
+                warn("there is no picture " + k);
+                return 1F;
+            }
+        });
     }
 
     private void particles(SceneCtx c, Film.Cue q, Vec3 at) {
@@ -428,10 +524,23 @@ public final class FilmScript implements CineScript {
         float t = c.time(partial);
         Film.Cut was = again(t);
         if (was != null) com.groid.cine.client.Replay.draw(when(was, t), pose, buffers, cam);
+        Film.Cue air = film.air(t);
+        if (air != null && !air.id.equals("none")) {
+            Vec3 wind = Float.isNaN(air.numbers[0]) ? null : s.place(Place.at(air.numbers[0], air.numbers[1], 0), t, "feet").subtract(c.anchor).scale(0.05);
+            com.groid.cine.fx.Puppet.air(com.groid.cine.fx.Air.flakes(air.id, t, film.airiness(t), cam, wind, c.front, film.id.hashCode()), pose, buffers, cam, !air.id.equals("dust"));
+        }
         for (Film.Role r : film.cast.values()) {
             if (r.kind != Film.Kind.ACTOR || !s.shown(r.name, t)) continue;
+            if (r.skin != null) {
+                puppet(c, s, r, t, pose, buffers, cam);
+                continue;
+            }
             Entity e = actor(r);
             Stage.Body b = s.body(r.name, t);
+            if (b != null && s.acting.posed(r)) {
+                posed(s, r, e, t, pose, buffers, cam);
+                continue;
+            }
             if (e == null || b == null || !CineFx.seen(b.part("middle"), Math.max(b.height(), b.width()) * 1.5 + 1)) continue;
             float time = t + (r.name.hashCode() & 1023), frac = time - Mth.floor(time), tilt = s.tilt(r.name, t);
             Consumer<Entity> setup = x -> pose(s, r, x, t, frac);
@@ -441,6 +550,50 @@ public final class FilmScript implements CineScript {
                     setup.accept(x);
                 }, false, false, tilt, true);
             } else Actor.draw(e, b.feet(), b.yaw(), (float) r.scale, time, r.light > 0 ? Actor.lit(b.feet(), r.light) : Actor.light(b.feet()), tilt, pose, buffers, cam, setup);
+        }
+    }
+
+    private void puppet(SceneCtx c, Staging s, Film.Role r, float at, PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 cam) {
+        float t = film.look.drawn(at);
+        Vec3 feet = s.feet(r.name, t);
+        if (!CineFx.seen(feet.add(0, r.scale, 0), 3 * r.scale)) return;
+        ResourceLocation skin = null;
+        if (r.skin.startsWith("@")) {
+            if (entity(c, film.cast.get(r.skin.substring(1))) instanceof net.minecraft.client.player.AbstractClientPlayer p) skin = p.getSkinTextureLocation();
+        } else skin = com.groid.cine.fx.Puppet.texture(r.skin);
+        if (skin == null) return;
+        var rig = s.acting.rig(r, t, Acting.How.WHOLE, true);
+        float hurt = s.since(Film.Act.HURT, r.name, t);
+        Vec3 lit = feet.add(rig.at("chest"));
+        com.groid.cine.fx.Puppet.draw(rig, skin, r.features, r.features == null ? null : s.acting.face(r, t), feet, s.facing(r.name, t), s.tilt(r.name, t), hurt >= 0 && hurt < 9,
+                r.light > 0 ? Actor.lit(lit, r.light) : Actor.light(lit), t, r.holding == null ? ItemStack.EMPTY : items.computeIfAbsent(r.holding, this::item),
+                r.offHand == null ? ItemStack.EMPTY : items.computeIfAbsent(r.offHand, this::item), r.heldSize, r.heldTurn, pose, buffers, cam);
+    }
+
+    private final Map<String, ItemStack> items = new HashMap<>();
+
+    /** One of the game's own models in a posture: its limbs turn whole, and it stands on what is lowest of it. */
+    private void posed(Staging s, Film.Role r, @Nullable Entity e, float at, PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 cam) {
+        float t = film.look.drawn(at);
+        Vec3 feet = s.feet(r.name, t);
+        if (e == null || !CineFx.seen(feet.add(0, r.scale, 0), 3 * r.scale)) return;
+        var p = s.acting.posture(r, t, Acting.How.WHOLE);
+        for (var j : List.of(com.groid.cine.perform.Posture.Joint.RIGHT_KNEE, com.groid.cine.perform.Posture.Joint.LEFT_KNEE)) p.set(j, 0);
+        // (the whole body turned over goes by the fall the drawer has; the rest by the model)
+        float[] b = p.get(com.groid.cine.perform.Posture.Joint.BODY), c = p.get(com.groid.cine.perform.Posture.Joint.CHEST), h = p.get(com.groid.cine.perform.Posture.Joint.HEAD),
+                ra = p.get(com.groid.cine.perform.Posture.Joint.RIGHT_ARM), la = p.get(com.groid.cine.perform.Posture.Joint.LEFT_ARM), rl = p.get(com.groid.cine.perform.Posture.Joint.RIGHT_LEG),
+                ll = p.get(com.groid.cine.perform.Posture.Joint.LEFT_LEG);
+        var rig = new com.groid.cine.perform.Rig(p, 0, 1, false, null, null);
+        // (it is turned over about its feet, and is to come down on its hips)
+        double px = 0.9375 / 16 * s.size(r.name) / 1.8, over = Math.toRadians(b[0]), up = (rig.hipsUp - 12 * Math.cos(over)) * px;
+        Vec3 back = Vec3.directionFromRotation(0, s.facing(r.name, t)).scale(-12 * Math.sin(over) * px);
+        var held = com.groid.cine.fx.ActorPose.of().head(h[0], h[1], h[2]).body(c[0] * 0.4F, c[1], c[2]).rightArm(-ra[0], -ra[2], ra[1]).leftArm(-la[0], la[2], -la[1]).rightLeg(-rl[0], -rl[2], rl[1]).leftLeg(-ll[0], ll[2], -ll[1]);
+        float time = t + (r.name.hashCode() & 1023), frac = time - Mth.floor(time);
+        com.groid.cine.fx.ActorPose.set(e, held);
+        try {
+            Actor.draw(e, feet.add(back).add(0, up, 0), s.facing(r.name, t) + b[1], (float) r.scale, time, r.light > 0 ? Actor.lit(feet, r.light) : Actor.light(feet), s.tilt(r.name, t) - b[0], pose, buffers, cam, x -> pose(s, r, x, t, frac));
+        } finally {
+            com.groid.cine.fx.ActorPose.clear();
         }
     }
 

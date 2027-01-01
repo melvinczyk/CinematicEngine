@@ -60,6 +60,54 @@ public final class CineSound {
 
     private CineSound() {}
 
+    /** What the sounds asked for now are heard through ({@link #through}), and those on their way to the sound thread. */
+    @Nullable private static String through;
+    private static final Map<SoundInstance, String> THROUGH = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The sounds {@code play} starts are heard through something: {@code radio}, {@code phone} (thin, no depth and no air), {@code wall}, {@code water}
+     * (dull), {@code far}; null: as they are.
+     */
+    public static void through(@Nullable String what, Runnable play) {
+        through = what;
+        try {
+            play.run();
+        } finally {
+            through = null;
+        }
+    }
+
+    /** What is left of a sound's low and high, and of all of it. */
+    private static float[] left(String what) {
+        return switch (what) {
+            case "radio" -> new float[]{0.03F, 0.12F, 1};
+            case "phone" -> new float[]{0.08F, 0.25F, 1};
+            case "wall" -> new float[]{1, 0.04F, 0.7F};
+            case "water" -> new float[]{1, 0.01F, 0.9F};
+            default -> new float[]{0.5F, 0.15F, 0.4F};
+        };
+    }
+
+    /** On the sound thread: the sound goes through its filter (a sound card without them plays it as it is). */
+    private static void filter(int source, String what) {
+        if (!org.lwjgl.openal.ALC10.alcIsExtensionPresent(org.lwjgl.openal.ALC10.alcGetContextsDevice(org.lwjgl.openal.ALC10.alcGetCurrentContext()), "ALC_EXT_EFX")) return;
+        float[] k = left(what);
+        int f = org.lwjgl.openal.EXTEfx.alGenFilters();
+        org.lwjgl.openal.EXTEfx.alFilteri(f, org.lwjgl.openal.EXTEfx.AL_FILTER_TYPE, org.lwjgl.openal.EXTEfx.AL_FILTER_BANDPASS);
+        org.lwjgl.openal.EXTEfx.alFilterf(f, org.lwjgl.openal.EXTEfx.AL_BANDPASS_GAIN, k[2]);
+        org.lwjgl.openal.EXTEfx.alFilterf(f, org.lwjgl.openal.EXTEfx.AL_BANDPASS_GAINLF, k[0]);
+        org.lwjgl.openal.EXTEfx.alFilterf(f, org.lwjgl.openal.EXTEfx.AL_BANDPASS_GAINHF, k[1]);
+        AL10.alSourcei(source, org.lwjgl.openal.EXTEfx.AL_DIRECT_FILTER, f);
+        // (the source keeps what it was told; the filter itself is done with)
+        org.lwjgl.openal.EXTEfx.alDeleteFilters(f);
+        int err = AL10.alGetError();
+        if (err != AL10.AL_NO_ERROR) CinematicEngine.LOG.debug("[cine] a sound could not be filtered: {}", err);
+    }
+
+    private static int source(com.mojang.blaze3d.audio.Channel channel) {
+        return net.minecraftforge.fml.util.ObfuscationReflectionHelper.<Integer, com.mojang.blaze3d.audio.Channel>getPrivateValue(com.mojang.blaze3d.audio.Channel.class, channel, "f_83642_");
+    }
+
     static void late(int ticks) {
         late = ticks;
     }
@@ -71,10 +119,16 @@ public final class CineSound {
 
     /** A sound is starting, on the sound thread: one asked for late is moved on to where it would be, or stopped if it would be over. */
     static void started(SoundInstance s, com.mojang.blaze3d.audio.Channel channel) {
+        String what = THROUGH.isEmpty() ? null : THROUGH.remove(s);
+        if (what != null) try {
+            filter(source(channel), what);
+        } catch (Throwable e) {
+            CinematicEngine.LOG.warn("[cine] no filters here, a sound is heard as it is: {}", e.toString());
+        }
         Long due = LATE.isEmpty() ? null : LATE.remove(s);
         if (due == null) return;
         try {
-            int source = net.minecraftforge.fml.util.ObfuscationReflectionHelper.<Integer, com.mojang.blaze3d.audio.Channel>getPrivateValue(com.mojang.blaze3d.audio.Channel.class, channel, "f_83642_");
+            int source = source(channel);
             int buffer = AL10.alGetSourcei(source, AL10.AL_BUFFER);
             int frame = AL10.alGetBufferi(buffer, AL10.AL_CHANNELS) * AL10.alGetBufferi(buffer, AL10.AL_BITS) / 8, rate = AL10.alGetBufferi(buffer, AL10.AL_FREQUENCY);
             if (buffer == 0 || frame == 0 || rate == 0) return;
@@ -96,6 +150,7 @@ public final class CineSound {
     private static void play(SoundInstance s) {
         own = true;
         // (a tick or two is not heard; a loop has no place to be in)
+        if (through != null) THROUGH.put(s, through);
         if (late > 2 && !s.isLooping()) LATE.put(s, System.nanoTime() - late * 50_000_000L);
         try {
             Minecraft.getInstance().getSoundManager().play(s);
@@ -176,6 +231,7 @@ public final class CineSound {
     /** All held sounds stop (the scene ended). */
     static void stopRamps() {
         LATE.clear();
+        THROUGH.clear();
         LAST.clear();
         LAST.addAll(PLAYED);
         PLAYED.clear();

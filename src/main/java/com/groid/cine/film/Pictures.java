@@ -32,7 +32,8 @@ final class Pictures {
     @org.jetbrains.annotations.Nullable private final Rehearsal run;
     private final List<double[]> set = new ArrayList<>();
 
-    private record Face(double far, double[][] at, Color color) {}
+    /** {@code fine}: a pixel of a skin, a flake: drawn with no line round it. */
+    private record Face(double far, double[][] at, Color color, boolean fine) {}
 
     /** One run of a live scene, in the place it was played in. */
     Pictures(Rehearsal run) {
@@ -105,9 +106,14 @@ final class Pictures {
             for (int i = 0; i < nx; i++) for (int k = 0; k < nz; k++) box(faces, v, new Vec3(b[0] + wx * (i + 0.5), b[1], b[2] + wz * (k + 0.5)), 0, wx, wz, b[4] - b[1], color, false);
         }
         int n = 0;
+        float drawn = film.look.drawn(t);
         for (Film.Role r : film.cast.values()) {
             int color = COLORS[n++ % COLORS.length];
             if (film.live != null ? !s.here(r.name) : r.kind == Film.Kind.VIEWER ? !film.showViewer : r.kind == Film.Kind.ACTOR && !s.shown(r.name, t)) continue;
+            if (r.kind == Film.Kind.ACTOR && s.acting.posed(r)) {
+                if (s.shown(r.name, t)) posed(faces, v, r, drawn, color);
+                continue;
+            }
             Stage.Body b = s.body(r.name, t);
             // (a fallen one is as low as they lie: drawn whole, and laid down)
             if (run != null) b = new Stage.Body(b.feet(), b.yaw(), run.tall(r.name), run.tall(r.name) * 0.9, b.width(), b.head());
@@ -115,19 +121,214 @@ final class Pictures {
             if (r.thing) box(faces, v, b.feet(), b.yaw(), b.width(), b.width(), b.height(), color, false);
             else person(faces, v, r, b, t, head, neck, color);
         }
+        snow(faces, v, t);
         faces.sort(Comparator.comparingDouble(Face::far).reversed());
+        float foggy = film.fogginess(t);
+        Film.Cue fog = foggy > 0 ? film.fog(t) : null;
+        if (fog != null) {
+            // the sky and the far floor are the fog's
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1, foggy)));
+            g.setColor(new Color(fog.color));
+            g.fillRect(0, 0, W, (int) Mth.clamp(horizon, 0, H));
+            for (int y = (int) Mth.clamp(horizon, 0, H); y < H; y++) {
+                double down = Math.toRadians((y - horizon) / H * shot.fov()), far = down < 1e-3 ? 1e6 : (v.eye().y - o.y) / Math.tan(down);
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) (Math.min(1, foggy) * clouded(fog, far))));
+                g.fillRect(0, y, W, 1);
+            }
+            g.setComposite(AlphaComposite.SrcOver);
+        }
         for (Face f : faces) {
             Polygon p = new Polygon();
             for (double[] q : f.at) p.addPoint((int) Math.round((q[0] + 1) / 2 * W), (int) Math.round((1 - q[1]) / 2 * H));
-            g.setColor(f.color);
+            Color c = f.color;
+            if (fog != null) {
+                int m = mix(c.getRGB() & 0xFFFFFF, fog.color, foggy * clouded(fog, f.far));
+                c = new Color(m >> 16 & 255, m >> 8 & 255, m & 255, c.getAlpha());
+            }
+            g.setColor(c);
             g.fillPolygon(p);
+            if (f.fine) {
+                // (a skin's pixels meet: no light is to come through between them)
+                if (c.getAlpha() == 255) g.drawPolygon(p);
+                continue;
+            }
             g.setColor(new Color(0, 0, 0, 90));
             g.drawPolygon(p);
         }
+        g.dispose();
+        grade(img, film.grade(t), (int) t);
+        g = img.createGraphics();
+        g.scale(times, times);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         over(g, t);
         if (run != null) notes(g, t);
         g.dispose();
         return img;
+    }
+
+    /** How much of a thing so far off is lost in the fog. */
+    private static double clouded(Film.Cue fog, double far) {
+        double near = fog.near >= 0 ? Math.min(fog.near, fog.spread - 0.5) : fog.spread * 0.1;
+        return Mth.clamp((far - near) / Math.max(0.5, fog.spread - near), 0, 1);
+    }
+
+    private static final java.util.Map<BufferedImage, com.groid.cine.perform.Rig.Skin> SKINS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, java.util.Optional<BufferedImage>> TEXTURES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A texture from the resources at hand (the game's own, and those of the folders the tool was given), or null. */
+    @org.jetbrains.annotations.Nullable
+    private static BufferedImage texture(String id) {
+        return TEXTURES.computeIfAbsent(id, k -> {
+            String ns = k.contains(":") ? k.substring(0, k.indexOf(':')) : "minecraft", p = k.substring(k.indexOf(':') + 1);
+            try (var in = Pictures.class.getResourceAsStream("/assets/" + ns + "/" + (p.endsWith(".png") ? p : "textures/" + p + ".png"))) {
+                if (in != null) return java.util.Optional.of(javax.imageio.ImageIO.read(in));
+            } catch (java.io.IOException e) { /* said below */ }
+            System.err.println("no picture of " + k + " here: it is drawn plain (--assets DIR: a resources folder that has it)");
+            return java.util.Optional.empty();
+        }).orElse(null);
+    }
+
+    /** An actor in a posture, by the very body the game draws: in its skin, pixel by pixel, if the skin is here. */
+    private void posed(List<Face> out, View v, Film.Role r, float t, int color) {
+        Vec3 feet = s.feet(r.name, t), way = Vec3.directionFromRotation(0, s.facing(r.name, t));
+        double tilt = Math.toRadians(s.tilt(r.name, t)), ct = Math.cos(tilt), st = Math.sin(tilt);
+        BufferedImage skin = r.skin == null || r.skin.startsWith("@") ? texture("minecraft:entity/player/wide/steve") : texture(r.skin);
+        int by = skin == null ? 1 : Math.max(1, skin.getWidth() / 64);
+        com.groid.cine.perform.Rig.Skin pixels = skin == null ? null : SKINS.computeIfAbsent(skin, z -> (x, y) -> y * by < skin.getHeight() ? skin.getRGB((x & 63) * by, (y & 63) * by) : 0);
+        float hurt = s.since(Film.Act.HURT, r.name, t);
+        var rig = s.acting.rig(r, t, Acting.How.WHOLE, true);
+        for (var q : rig.quads(pixels, r.features, r.features == null ? null : s.acting.face(r, t), t)) {
+            Vec3[] at = new Vec3[4];
+            for (int i = 0; i < 4; i++) {
+                Vec3 p = feet.add(q.at()[i].x, q.at()[i].y, q.at()[i].z);
+                at[i] = tilt == 0 ? p : over(p, feet, way, ct, st);
+            }
+            Vec3 n = new Vec3(q.normal());
+            if (tilt != 0) n = over(feet.add(n).add(0, 4, 0), feet.add(0, 0, 0), way, ct, st).subtract(over(feet.add(0, 4, 0), feet, way, ct, st));
+            if (at[0].add(at[2]).scale(0.5).subtract(v.eye()).dot(n) >= 0) continue;
+            // lit as the game lights a body: from over each shoulder
+            double lit = Math.min(1, 0.42 + 0.6 * Math.max(0, n.dot(new Vec3(0.16, 0.81, -0.57))) + 0.6 * Math.max(0, n.dot(new Vec3(-0.16, 0.81, 0.57))));
+            if (q.uv() == null || pixels == null) {
+                int c = q.uv() == null ? q.argb() : color;
+                fine(out, v, at[0], at[1], at[2], at[3], c & 0xFFFFFF, lit, q.uv() == null ? -0.02 : 0, hurt >= 0 && hurt < 9);
+                continue;
+            }
+            float[] uv = q.uv();
+            int nu = Math.max(1, Math.round(Math.abs(uv[2] - uv[0]))), nv = Math.max(1, Math.round(Math.abs(uv[3] - uv[1])));
+            for (int i = 0; i < nu; i++) for (int j = 0; j < nv; j++) {
+                int c = pixels.argb((int) (Math.min(uv[0], uv[2]) + (uv[2] >= uv[0] ? i : nu - 1 - i)), (int) (Math.min(uv[1], uv[3]) + j));
+                if (c >>> 24 < 24) continue;
+                double a0 = i / (double) nu, a1 = (i + 1) / (double) nu, b0 = j / (double) nv, b1 = (j + 1) / (double) nv;
+                fine(out, v, in(at, a0, b0), in(at, a1, b0), in(at, a1, b1), in(at, a0, b1), c & 0xFFFFFF, lit, 0, hurt >= 0 && hurt < 9);
+            }
+        }
+        // what it holds, as the game would lay it in the hand
+        for (int i = 0; i < 2; i++) {
+            String what = i == 0 ? r.holding : r.offHand;
+            if (what == null) continue;
+            BufferedImage art = texture(what.contains(":") ? what.replaceFirst(":", ":item/") : "minecraft:item/" + what);
+            org.joml.Matrix4f m = rig.held(i == 0, r.heldSize, r.heldTurn);
+            boolean tool = what.matches(".*(sword|axe|shovel|hoe|stick|rod)$");
+            if (tool) m.translate(0, 4 / 16F, 0.5F / 16).rotateXYZ(0, (float) Math.toRadians(i == 0 ? -90 : 90), (float) Math.toRadians(i == 0 ? 55 : -55)).scale(0.85F);
+            else m.translate(0, 3 / 16F, 1 / 16F).scale(0.55F);
+            int n = art == null ? 1 : 16, step = art == null ? 1 : Math.max(1, art.getWidth() / 16);
+            for (int x = 0; x < n; x++) for (int y = 0; y < n; y++) {
+                int c = art == null ? 0xFF4E7FB0 : art.getRGB(x * step, y * step);
+                if (c >>> 24 < 24) continue;
+                for (int side = -1; side <= 1; side += 2) {
+                    Vec3[] at = new Vec3[4];
+                    for (int k = 0; k < 4; k++) {
+                        var p = m.transformPosition(new org.joml.Vector3f((x + (k == 1 || k == 2 ? 1 : 0)) / (float) n - 0.5F, 0.5F - (y + (k > 1 ? 1 : 0)) / (float) n, side / 32F));
+                        at[k] = feet.add(p.x, p.y, p.z);
+                        if (tilt != 0) at[k] = over(at[k], feet, way, ct, st);
+                    }
+                    fine(out, v, at[0], at[1], at[2], at[3], c & 0xFFFFFF, 0.9, 0, false);
+                }
+            }
+        }
+    }
+
+    private static Vec3 in(Vec3[] q, double a, double b) { return q[0].lerp(q[1], a).lerp(q[3].lerp(q[2], a), b); }
+
+    /** A small face with no line round it. {@code nearer}: blocks it is taken to be nearer than it is, to lie over what it is on. */
+    private static void fine(List<Face> out, View v, Vec3 a, Vec3 b, Vec3 c, Vec3 d, int color, double shade, double nearer, boolean red) {
+        double[][] at = new double[4][];
+        Vec3[] q = {a, b, c, d};
+        for (int i = 0; i < 4; i++) {
+            if (q[i].subtract(v.eye()).dot(v.f()) < 0.06) return;
+            at[i] = v.project(q[i]);
+            if (at[i] == null) return;
+            at[i][0] = Mth.clamp(at[i][0], -40, 40);
+            at[i][1] = Mth.clamp(at[i][1], -40, 40);
+        }
+        if (red) color = mix(color, 0xE03030, 0.45);
+        out.add(new Face(a.add(c).scale(0.5).distanceTo(v.eye()) + nearer, at, new Color((int) ((color >> 16 & 255) * shade), (int) ((color >> 8 & 255) * shade), (int) ((color & 255) * shade)), true));
+    }
+
+    private void snow(List<Face> out, View v, float t) {
+        Film.Cue air = film.air(t);
+        if (air == null || air.id.equals("none")) return;
+        Vec3 o = s.stage.anchor(), front = Vec3.directionFromRotation(0, s.stage.yaw());
+        Vec3 wind = Float.isNaN(air.numbers[0]) ? null : s.place(Place.at(air.numbers[0], air.numbers[1], 0), t, "feet").subtract(o).scale(0.05);
+        for (com.groid.cine.fx.Air.Flake f : com.groid.cine.fx.Air.flakes(air.id, t, film.airiness(t), v.eye(), wind, front, film.id.hashCode())) {
+            if (f.at().y < o.y || f.at().subtract(v.eye()).dot(v.f()) < 0.2) continue;
+            Vec3 half = f.tail() == null ? v.u().scale(f.size()) : f.tail().subtract(f.at()).scale(0.5), side = v.r().scale(f.size() * (f.tail() == null ? 1 : 0.5));
+            Vec3 m = f.tail() == null ? f.at() : f.at().add(half);
+            double[][] at = {v.project(m.add(side).add(half)), v.project(m.subtract(side).add(half)), v.project(m.subtract(side).subtract(half)), v.project(m.add(side).subtract(half))};
+            boolean seen = true;
+            for (double[] p : at) seen &= p != null && Math.abs(p[0]) < 3 && Math.abs(p[1]) < 3;
+            if (seen) out.add(new Face(f.at().distanceTo(v.eye()), at, new Color(f.argb(), true), true));
+        }
+    }
+
+    /** The same sums as shaders/program/grade.fsh. */
+    private static void grade(BufferedImage img, float[] k, int seed) {
+        if (java.util.Arrays.equals(k, Look.PLAIN)) return;
+        int w = img.getWidth(), h = img.getHeight();
+        int[] px = ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
+        // what spills from the bright: gathered small, and spread
+        int sw = w / 8 + 1, sh = h / 8 + 1;
+        float[] glow = new float[sw * sh * 3];
+        if (k[5] > 0) {
+            for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
+                int c = px[Math.min(h - 1, y * 8 + 4) * w + Math.min(w - 1, x * 8 + 4)];
+                float r = (c >> 16 & 255) / 255F, g = (c >> 8 & 255) / 255F, b = (c & 255) / 255F, on = smooth((r * 0.2126F + g * 0.7152F + b * 0.0722F - 0.45F) / 0.5F);
+                glow[(y * sw + x) * 3] = r * on;
+                glow[(y * sw + x) * 3 + 1] = g * on;
+                glow[(y * sw + x) * 3 + 2] = b * on;
+            }
+            for (int pass = 0; pass < 2; pass++) {
+                float[] to = new float[glow.length];
+                for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) for (int c = 0; c < 3; c++) {
+                    float sum = 0;
+                    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) sum += glow[(Mth.clamp(y + j, 0, sh - 1) * sw + Mth.clamp(x + i, 0, sw - 1)) * 3 + c];
+                    to[(y * sw + x) * 3 + c] = sum / 9;
+                }
+                glow = to;
+            }
+        }
+        java.util.Random grain = new java.util.Random(seed);
+        float[] warm = {1 + 0.22F * k[3], 1 + 0.03F * k[3], 1 - 0.24F * k[3]}, c = new float[3];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int p = px[y * w + x], at = ((y / 8) * sw + x / 8) * 3;
+            for (int i = 0; i < 3; i++) {
+                c[i] = (p >> 16 - i * 8 & 255) / 255F;
+                if (k[5] > 0) c[i] += (1 - c[i]) * glow[at + i] * k[5] * 0.7F;
+                c[i] *= k[2];
+            }
+            float grey = c[0] * 0.2126F + c[1] * 0.7152F + c[2] * 0.0722F, noise = k[6] > 0 ? (grain.nextFloat() - 0.5F) * k[6] * 0.16F : 0;
+            int rgb = 0;
+            for (int i = 0; i < 3; i++) {
+                float a = ((grey + (c[i] - grey) * k[0]) * warm[i] - 0.5F) * k[1] + 0.5F;
+                rgb = rgb << 8 | (int) (Mth.clamp(k[4] + Math.max(0, a) * (1 - k[4]) + noise, 0, 1) * 255);
+            }
+            px[y * w + x] = rgb;
+        }
+    }
+
+    private static float smooth(float u) {
+        u = Mth.clamp(u, 0, 1);
+        return u * u * (3 - 2 * u);
     }
 
     /** Somebody: legs that walk as far as they go, arms, a head that looks where they look; struck, they go red; dead, they lie. */
@@ -207,14 +408,17 @@ final class Pictures {
     /** What is laid over the picture: washes, bars, words. */
     private void over(Graphics2D g, float t) {
         wash(g, film.tintColor(t), film.tint(t));
-        int bar = Math.round(H * 0.11F);
+        int bar = (int) Math.round(H * film.look.bar(16, 9));
         g.setColor(Color.BLACK);
         g.fillRect(0, 0, W, bar);
         g.fillRect(0, H - bar, W, bar);
         for (Film.Cue c : film.cues) {
             if (t < c.at || t >= c.end()) continue;
             switch (c.act) {
-                case SAY -> words(g, (c.who.isEmpty() ? "" : c.who + ": ") + (c.text == null ? "[" + c.id + "]" : FilmReader.plain(c.text)), H - 9, 11, new Color(0xF2EDE4));
+                case SAY -> {
+                    if (film.look.film) line(g, c, bar);
+                    else words(g, (c.who.isEmpty() ? "" : c.who + ": ") + (c.text == null ? "[" + c.id + "]" : FilmReader.plain(c.text)), H - 9, 11, new Color(0xF2EDE4));
+                }
                 case TITLE -> {
                     words(g, FilmReader.plain(c.text), H / 2 + 6, 26, new Color(c.color));
                     words(g, FilmReader.plain(c.small), H / 2 + 24, 12, new Color(0xE8DCC8));
@@ -228,6 +432,39 @@ final class Pictures {
             }
         }
         wash(g, 0, film.black(t));
+        for (Film.Cue c : film.cues) {
+            if (c.act != Film.Act.WORDS && c.act != Film.Act.IMAGE || t < c.at || t >= c.end()) continue;
+            float a = Mth.clamp(Math.min(c.in <= 0 ? 1 : (t - c.at) / c.in, c.out <= 0 ? 1 : (c.end() - t) / c.out), 0, 1);
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a));
+            double y = H * (0.5 - c.near * 0.5);
+            if (c.act == Film.Act.IMAGE) {
+                BufferedImage img = texture(c.id);
+                double high = H * c.amount, wide = img == null ? high * 3 : high * img.getWidth() / img.getHeight();
+                if (img != null) g.drawImage(img, (int) (W / 2.0 - wide / 2), (int) (y - high / 2), (int) wide, (int) high, null);
+                else {
+                    g.setColor(Color.WHITE);
+                    g.drawRect((int) (W / 2.0 - wide / 2), (int) (y - high / 2), (int) wide, (int) high);
+                }
+            } else {
+                int size = (int) Math.round(11 * c.amount), n = 0;
+                String[] rows = FilmReader.plain(c.text).split("\n");
+                for (String row : rows) lettered(g, row, (int) (y + size * 0.35 + (n++ - (rows.length - 1) / 2.0) * size * 1.3), size, film.look.film ? Font.ITALIC : Font.PLAIN, new Color(c.color));
+            }
+            g.setComposite(AlphaComposite.SrcOver);
+        }
+    }
+
+    /** A line alone in the bar, leaning, in its speaker's colour. */
+    private void line(Graphics2D g, Film.Cue c, int bar) {
+        Film.Role r = film.cast.get(c.who);
+        lettered(g, c.text == null ? "[" + c.id + "]" : FilmReader.plain(c.text), H - Math.max(4, bar / 2 - 4), 10, Font.ITALIC, new Color(r == null ? 0xF2EDE4 : r.color));
+    }
+
+    private static void lettered(Graphics2D g, String s, int y, int size, int how, Color c) {
+        g.setFont(new Font(Font.SANS_SERIF, how, size));
+        while (size > 6 && g.getFontMetrics().stringWidth(s) > W - 12) g.setFont(new Font(Font.SANS_SERIF, how, --size));
+        g.setColor(c);
+        g.drawString(s, (W - g.getFontMetrics().stringWidth(s)) / 2, y);
     }
 
     /** What the director had to go by: the last things that happened, and the shot it took. */
@@ -320,6 +557,6 @@ final class Pictures {
             at[i] = new double[]{Mth.clamp(p[0], -40, 40), Mth.clamp(p[1], -40, 40)};
         }
         Color k = new Color(color);
-        out.add(new Face(Double.isNaN(far) ? mid.distanceTo(v.eye()) : far, at, new Color((int) Math.min(255, k.getRed() * shade), (int) Math.min(255, k.getGreen() * shade), (int) Math.min(255, k.getBlue() * shade))));
+        out.add(new Face(Double.isNaN(far) ? mid.distanceTo(v.eye()) : far, at, new Color((int) Math.min(255, k.getRed() * shade), (int) Math.min(255, k.getGreen() * shade), (int) Math.min(255, k.getBlue() * shade)), false));
     }
 }

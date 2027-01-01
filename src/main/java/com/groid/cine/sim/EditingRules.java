@@ -136,7 +136,7 @@ final class EditingRules implements Rule {
             }
             if (b.kind() == Beat.Kind.LINE) {
                 int[] n = faces.get(b);
-                if (n != null && n[0] > 4 && n[1] < n[0] * 0.5 && !b.tags().contains("off"))
+                if (n != null && n[0] > 4 && n[1] < n[0] * 0.5 && !b.who().isEmpty() && !b.tags().contains("off"))
                     c.warn("act.speaker", null, b.at(), String.format(Locale.ROOT, "%s: %s's face is seen only %.0f%% of the line", b.id(), b.who(), 100.0 * n[1] / n[0]));
             }
         }

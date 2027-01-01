@@ -59,6 +59,7 @@ public final class FilmCheck {
         FIXES.put("cam.roll", "drop \"roll\", or if it is meant add \"dutch\" to \"tags\"");
         FIXES.put("cam.speed", "a longer \"for\", or a smaller \"amount\"");
         FIXES.put("cam.turn", "a longer \"for\", a smaller \"amount\", or stand farther off");
+        FIXES.put("cam.sway", "less \"handheld\" (0 in a close-up); a camera put by \"eye\" off somebody's head goes where the head goes: put it off their \"feet\"");
         FIXES.put("cam.jerk", "\"ease\": \"inout\" (or \"smooth\" keys: no \"ease\" on a path's keys)");
         FIXES.put("cam.dead", "leave \"float\" at 1, or give it a \"move\"");
         FIXES.put("comp.frame", "a wider \"size\", or \"place\": \"center\"; somebody who walks out of it needs a wider shot or one of their own");
@@ -132,7 +133,7 @@ public final class FilmCheck {
     public static Result bare(Film f) {
         List<String> notes = new ArrayList<>();
         for (Film.Role r : f.cast.values()) {
-            if (r.height > 0 || r.kind == Film.Kind.VIEWER || r.player != null) continue;
+            if (r.height > 0 || r.kind == Film.Kind.VIEWER || r.player != null || r.skin != null) continue;
             if (r.entity == null) notes.add("cast." + r.name + ": taken to be as big as a player: give its \"height\" (and \"width\") and it is checked as it is");
             else if (!sizes().containsKey(r.entity.contains(":") ? r.entity : "minecraft:" + r.entity)) notes.add("cast." + r.name + ": the size of " + r.entity + " is only known in the game, and taken as a player's here: give its \"height\" (and \"width\")");
         }
@@ -364,7 +365,7 @@ public final class FilmCheck {
                 if (c.move != null && c.move.startsWith("reveal")) for (String r : List.of("comp.frame", "comp.edge", "sight.primary", "size.intent")) tags.add("break:" + r);
                 if (c.group()) tags.add("dominant");
                 if (film.live != null && l.isEmpty() && c.with != null) tags.add("establishing");
-                l.add(new Take(c.from, c.to, c.name, named ? c.first.size : plain ? Take.Size.MEDIUM : Take.Size.ANY, camera, t -> who, tags));
+                l.add(new Take(c.from, c.to, c.name, c.part != null ? Take.Size.INSERT : named ? c.first.size : plain ? Take.Size.MEDIUM : Take.Size.ANY, camera, t -> who, tags));
             }
             return l;
         }
@@ -388,6 +389,9 @@ public final class FilmCheck {
                 Stage.Body b = s.body(r.name, t), was = s.body(r.name, t - 0.5F), next = s.body(r.name, t + 0.5F);
                 // (one who has fallen has no side of the line any more)
                 Subject x = r.thing || film.live != null && b.down() && !r.name.equals(film.cut(t).on) ? Subject.object(r.name, b.part("middle"), b.height()) : Subject.person(r.name, b.eyesAt(), b.feet(), b.height(), b.yaw()).head(b.head());
+                // (a shot of their hand is a shot of a thing)
+                Film.Cut now = film.cuts.isEmpty() ? null : film.cut(t);
+                if (now != null && now.part != null && r.name.equals(now.on)) x = Subject.object(r.name, b.part(now.part), 0.3);
                 x = x.moving(next.feet().subtract(was.feet()));
                 boolean here = film.live != null ? s.here(r.name) : r.kind == Film.Kind.VIEWER ? film.showViewer : r.kind != Film.Kind.ACTOR || s.shown(r.name, t);
                 m.put(r.name, here ? x : x.hidden());

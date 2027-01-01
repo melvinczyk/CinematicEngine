@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * operator's scene overlay on or off.
  */
 public final class CineNet {
-    private static final String VERSION = "3";
+    private static final String VERSION = "4";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(CinematicEngine.id("main"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -74,6 +74,7 @@ public final class CineNet {
             b.writeUtf(m.who());
             b.writeNullable(m.words(), FriendlyByteBuf::writeComponent);
         }, b -> new Signal(b.readVarInt(), b.readUtf(), b.readUtf(), b.readNullable(FriendlyByteBuf::readComponent)), Signal::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(10, Video.class, Video::encode, Video::decode, Video::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(6, Debug.class, (m, b) -> b.writeVarInt(m.mode()), b -> new Debug(b.readVarInt()), Debug::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
@@ -156,6 +157,31 @@ public final class CineNet {
 
         void handle(Supplier<NetworkEvent.Context> ctx) {
             ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.film(key, json)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    /** To an operator: make a video of this film, there on your own ({@link com.groid.cine.client.Video}). */
+    public record Video(String key, String json, int subject, Vec3 anchor, float yaw, int fps, java.util.Map<String, Integer> parts) {
+        void encode(FriendlyByteBuf b) {
+            b.writeUtf(key);
+            b.writeByteArray(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            b.writeVarInt(subject);
+            b.writeDouble(anchor.x);
+            b.writeDouble(anchor.y);
+            b.writeDouble(anchor.z);
+            b.writeFloat(yaw);
+            b.writeVarInt(fps);
+            b.writeMap(parts, FriendlyByteBuf::writeUtf, FriendlyByteBuf::writeVarInt);
+        }
+
+        static Video decode(FriendlyByteBuf b) {
+            return new Video(b.readUtf(), new String(b.readByteArray(), java.nio.charset.StandardCharsets.UTF_8), b.readVarInt(), new Vec3(b.readDouble(), b.readDouble(), b.readDouble()), b.readFloat(), b.readVarInt(),
+                    b.readMap(FriendlyByteBuf::readUtf, FriendlyByteBuf::readVarInt));
+        }
+
+        void handle(Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.Video.start(this)));
             ctx.get().setPacketHandled(true);
         }
     }

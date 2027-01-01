@@ -91,7 +91,8 @@ The critic measures the vertical angle from the lens to the subject's eyes: abov
 - **Screen direction [checked: `cont.direction`]**: a subject moving or facing left keeps moving or facing left across a cut.
 - **Eyeline match [checked: `cont.eyeline`]**: in a shot/reverse-shot, the one on the left looks right and the one on the right looks left.
 - **Motion within a shot [checked: `cam.speed`, `cam.turn`, `cam.jerk`]**: the eye moves under 0.7 blocks a tick and turns under 8 degrees
-  a tick; its acceleration changes smoothly (no sudden start or stop: ease every move in and out). A still camera is a choice; the
+  a tick; its acceleration changes smoothly (no sudden start or stop: ease every move in and out).
+  **[checked: `cam.sway`]** The picture never wanders: in the approved scenes nine shots in ten waste under 1% of its height a second. A close-up is held still or pushed in on, slowly; the actor moves, not the camera. A still camera is a choice; the
   critic notes a scene where more than half the shots are locked off (`edit.static`).
 - **Cutting on action [craft]**: cut in the middle of a movement (a turn, a fall, a sit), and let the movement finish in the next shot.
   It hides the cut.
@@ -146,6 +147,8 @@ timing, staging, arcs, exaggeration, appeal.
   (BBS2's motion shift: the same move timed later or earlier, a wind-up or a long settle).
 - **[craft]** Springs, not lags, for anything with weight (`perform/Spring`: pure, the same at every time, scrub-safe): a lag never
   overshoots, and a stop that does not run a little past reads as mechanical.
+
+- **[craft]** In a close-up the eyes move first, the head after them, the hands last, each on its own tick; then nothing for a second. (`face`, `pose`; the skill's `references/intimate.md`.)
 
 ## 9. Camera moves and what they mean
 
