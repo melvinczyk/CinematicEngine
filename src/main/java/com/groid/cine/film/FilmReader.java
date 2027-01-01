@@ -135,6 +135,7 @@ final class FilmReader {
         f.quiet = root.flag("quiet", false);
         f.music = root.flag("music", false);
         f.skippable = root.flag("skippable", live == null || !live.play);
+        look(f.look);
         for (Node n : root.list("set")) {
             JsonElement b = n.get("box");
             double[] v = new double[6];
@@ -173,9 +174,10 @@ final class FilmReader {
         String near = n.str("nearest", null);
         r.entity = n.str("entity", near);
         r.player = n.str("player", null);
-        int ways = (is != null ? 1 : 0) + (near != null ? 1 : 0) + (near == null && r.entity != null ? 1 : 0) + (r.player != null ? 1 : 0);
+        r.skin = n.str("skin", null);
+        int ways = (r.skin != null ? 1 : 0) + (is != null ? 1 : 0) + (near != null ? 1 : 0) + (near == null && r.entity != null ? 1 : 0) + (r.player != null ? 1 : 0);
         if (ways != 1) n.error("", "who is \"" + r.name + "\"? Give one of: \"is\": \"subject\" (the mob the scene is started on), \"is\": \"viewer\" (whoever watches), \"is\": \"player\" (a real player, named as it starts), \"is\": \"given\" (anybody real, named as it starts), "
-                + "\"entity\": \"minecraft:iron_golem\" (an actor made for the scene), \"player\": name (an actor from a registered cast), \"nearest\": mob id (a real one near the anchor)");
+                + "\"entity\": \"minecraft:iron_golem\" (an actor made for the scene), \"skin\": \"minecraft:entity/player/wide/alex\" (an actor made from a player skin, who can be posed), \"player\": name (an actor from a registered cast), \"nearest\": mob id (a real one near the anchor)");
         r.kind = is != null ? is.equals("subject") ? Film.Kind.SUBJECT : is.equals("viewer") ? Film.Kind.VIEWER : Film.Kind.GIVEN : near != null ? Film.Kind.NEAREST : Film.Kind.ACTOR;
         if (r.entity != null && !r.entity.matches("([a-z0-9_.-]+:)?[a-z0-9_./-]+")) n.error(near != null ? "nearest" : "entity", "\"" + r.entity + "\" is not an id like \"minecraft:iron_golem\"");
         if (r.kind == Film.Kind.GIVEN) {
@@ -203,6 +205,8 @@ final class FilmReader {
             r.scale = n.num("scale", 1, 0.05, 32);
             r.light = (int) n.num("light", 0, 0, 15);
             r.nbt = n.str("nbt", null);
+            if (r.skin != null) skin(n, r);
+            else for (String k : new String[]{"slim", "off_hand", "features", "held_size", "held_turn"}) if (n.has(k)) n.error(k, "is for an actor with a \"skin\"");
             r.holding = n.str("holding", null);
             r.ground = n.flag("ground", r.at.up() == 0);
             r.hidden = n.flag("hidden", false);
@@ -215,6 +219,65 @@ final class FilmReader {
             } else if (w != null) n.error("wearing", "wants a list of item ids");
         }
         n.done();
+    }
+
+    /** One who is drawn from a player skin. */
+    private void skin(Node n, Film.Role r) {
+        if (r.skin.startsWith("@") ? !cast.containsKey(r.skin.substring(1)) : !r.skin.matches("([a-z0-9_.-]+:)?[a-z0-9_./-]+"))
+            n.error("skin", "\"" + r.skin + "\" is neither a texture (\"mymod:textures/actors/mira.png\", \"minecraft:entity/player/wide/alex\") nor \"@\" and a player in the cast (\"@hero\": their own skin)");
+        r.slim = n.flag("slim", r.skin.contains("/slim/"));
+        r.offHand = n.str("off_hand", null);
+        r.heldSize = n.num("held_size", 1, 0.05, 8);
+        if (n.has("held_turn")) r.heldTurn = numbers(n, "held_turn", n.get("held_turn"), 3, 3, new float[3]);
+        for (String k : new String[]{"nbt", "wearing"}) if (n.has(k)) n.error(k, "is not for an actor with a \"skin\": what they wear is painted on it");
+        Node f = n.child("features");
+        if (f == null) return;
+        float[][] eyes = {{1, 4}, {5, 4}};
+        if (f.get("eyes") instanceof JsonArray a && a.size() == 2) {
+            for (int i = 0; i < 2; i++) eyes[i] = numbers(f, "eyes", a.get(i), 2, 2, eyes[i]);
+        } else if (f.has("eyes")) f.error("eyes", "wants the top left pixel of each on the 8 by 8 face: [[1, 4], [5, 4]]");
+        float[] size = f.has("eye_size") ? numbers(f, "eye_size", f.get("eye_size"), 2, 2, new float[]{2, 1}) : new float[]{2, 1};
+        float[] mouth = null;
+        if (f.has("mouth")) mouth = numbers(f, "mouth", f.get("mouth"), 3, 3, new float[]{3, 6, 2});
+        boolean bald = f.get("brow") instanceof JsonPrimitive p && p.isString() && p.getAsString().equals("none");
+        r.features = new com.groid.cine.perform.Face.Features(eyes, size[0], size[1], f.color("white", 0xE9E9F0) | 0xFF000000, f.color("iris", 0x4A6FA5) | 0xFF000000,
+                bald ? 0 : f.color("brow", 0x3B2A20) | 0xFF000000, f.has("lid") ? f.color("lid", 0) | 0xFF000000 : 0, mouth);
+        f.done();
+    }
+
+    /** So many numbers: a list of them, or a number by itself for the first. What is left out is 0. */
+    private static float[] numbers(Node n, String key, @Nullable JsonElement e, int least, int most, float[] otherwise) {
+        if (e instanceof JsonPrimitive p && p.isNumber() && least <= 1) {
+            float[] v = new float[most];
+            v[0] = p.getAsFloat();
+            return v;
+        }
+        if (e instanceof JsonArray a && a.size() >= least && a.size() <= most) {
+            float[] v = new float[most];
+            boolean good = true;
+            for (int i = 0; i < a.size(); i++) {
+                good &= a.get(i) instanceof JsonPrimitive p && p.isNumber();
+                if (good) v[i] = a.get(i).getAsFloat();
+            }
+            if (good) return v;
+        }
+        n.error(key, "wants " + (most == 1 ? "a number" : least == most ? "a list of " + most + " numbers" : "up to " + most + " numbers") + ", not " + e);
+        return otherwise;
+    }
+
+    /** The picture's own fields, of the scene as a whole. */
+    private void look(Look l) {
+        l.ratio = root.num("ratio", 0, 1, 4);
+        l.film = root.word("subtitles", "named", List.of("named", "film")).equals("film");
+        l.font = root.str("font", null);
+        JsonElement h = root.get("hour");
+        if (h instanceof JsonPrimitive p && p.isNumber()) l.hour = (int) root.num("hour", 0, 0, 24000);
+        else if (h != null) {
+            String w = root.word("hour", null, Look.HOURS.keySet());
+            if (w != null) l.hour = Look.HOURS.get(w);
+        }
+        l.weather = root.word("weather", null, List.of("clear", "rain", "thunder"));
+        l.stepped = (int) root.num("stepped", 0, 0, 20);
     }
 
     @Nullable
@@ -341,6 +404,7 @@ final class FilmReader {
         with(n, c);
         c.over = member(n, "over");
         c.pov = member(n, "pov");
+        c.part = n.word("part", null, com.groid.cine.perform.Rig.PARTS);
         c.name = n.str("name", null);
         if (c.name == null) c.name = (index + 1) + (c.on == null ? "" : " " + c.on);
         for (Film.Cut o : cuts) if (o.name.equals(c.name)) c.name += " (" + (index + 1) + ")";
@@ -381,6 +445,7 @@ final class FilmReader {
         if (c.first.eye != null && c.first.look == null && c.on == null) n.error("eye", "looking at what? Give \"look\" (a place) or \"on\" (one of the cast)");
         if (c.first.eye == null && c.pov == null && c.first.look != null) n.error("look", "is for a camera placed by \"eye\" or \"pov\"; a composed shot looks at what it is \"on\"");
         if (c.with != null && (c.on == null || ways > 0)) n.error("with", "is for a composed shot \"on\" somebody: the two of them in one frame");
+        if (c.part != null && (c.on == null && !n.has("on") || ways > 0 || c.with != null)) n.error("part", "is for a composed shot \"on\" somebody alone: their hand, their feet");
         if (c.placed() && c.move != null && !c.move.equals("still")) n.error("move", "is for a composed shot; give a placed camera a \"to\" with another \"eye\"");
 
         if (live == null) for (String s : new String[]{c.on, c.with, c.over, c.pov}) if (s != null && cast.get(s).optional)
@@ -529,6 +594,7 @@ final class FilmReader {
                 c.amount = n.num("volume", 1, 0, 16);
                 c.pitch = n.num("pitch", 1, 0.5, 2);
                 c.where = Place.read(n, "where", cast.keySet());
+                if (c.act == Film.Act.SOUND) c.through = n.word("through", null, Look.THROUGH);
                 if (c.act == Film.Act.LOOP) {
                     c.ticks = n.time("for", 0, 1);
                     if (!n.has("for")) n.error("for", "how long is it held?");
@@ -623,6 +689,54 @@ final class FilmReader {
                 c.ticks = n.time("over", 14, 1);
             }
             case COMMAND, EVENT -> c.id = n.str(what, "");
+            case POSE -> pose(n, c);
+            case FACE -> {
+                c.who = actor(n, what);
+                if (!c.who.isEmpty() && cast.get(c.who).features == null) n.error(what, "\"" + c.who + "\" has no face to move: give them a \"skin\" and \"features\" (where its eyes are)");
+                c.numbers = new float[com.groid.cine.perform.Face.count()];
+                java.util.Arrays.fill(c.numbers, Float.NaN);
+                String as = n.word("as", null, com.groid.cine.perform.Face.NAMED.keySet());
+                if (as != null) c.numbers = com.groid.cine.perform.Face.NAMED.get(as).clone();
+                boolean said = as != null;
+                for (var part : com.groid.cine.perform.Face.Part.values()) {
+                    String k = part.name().toLowerCase(Locale.ROOT);
+                    if (!n.has(k)) continue;
+                    c.numbers[part.ordinal()] = (float) n.num(k, 0, part.ordinal() >= 2 && part != com.groid.cine.perform.Face.Part.MOUTH && part != com.groid.cine.perform.Face.Part.TEARS ? -1 : 0, 1);
+                    said = true;
+                }
+                if (!said && !n.has("as")) n.error("as", "what does it show? One of " + String.join(", ", com.groid.cine.perform.Face.names()) + ", or its parts");
+                c.ticks = n.time("over", 5, 0);
+                c.ease = ease(n);
+            }
+            case GRADE -> {
+                String g = n.word("grade", "none", grades());
+                float[] v = Look.GRADES.getOrDefault(g, Look.PLAIN).clone();
+                double k = n.num("strength", 1, 0, 1);
+                for (Look.Grade part : Look.Grade.values()) {
+                    int i = part.ordinal();
+                    v[i] = (float) (Look.PLAIN[i] + (v[i] - Look.PLAIN[i]) * k);
+                    String f = part.name().toLowerCase(Locale.ROOT);
+                    if (n.has(f)) v[i] = (float) n.num(f, v[i], part == Look.Grade.WARMTH ? -1 : 0, i < 3 ? 3 : 1);
+                }
+                c.numbers = v;
+                c.ticks = n.time("over", 0, 0);
+            }
+            case AIR -> {
+                c.id = n.word("air", "none", Look.AIRS);
+                c.amount = "none".equals(c.id) ? 0 : n.num("amount", 1, 0, 4);
+                c.numbers = n.has("wind") ? numbers(n, "wind", n.get("wind"), 2, 2, new float[2]) : new float[]{Float.NaN, 0};
+                c.ticks = n.time("over", 20, 0);
+            }
+            case WORDS, IMAGE -> {
+                if (c.act == Film.Act.WORDS) c.text = text(n, what);
+                else c.id = id(n, what);
+                c.amount = n.num("size", c.act == Film.Act.WORDS ? 1 : 0.16, 0.01, 8);
+                c.near = n.num("height", 0, -1, 1);
+                c.color = n.color("color", 0xFFFFFF);
+                c.in = n.time("in", c.act == Film.Act.WORDS ? 10 : 0, 0);
+                c.out = n.time("out", 14, 0);
+                c.ticks = n.time("for", c.act == Film.Act.WORDS ? ticksToRead(plain(c.text)) + 10 : 60, 1);
+            }
             case RACK -> {
                 String to = member(n, what);
                 c.who = to == null ? "" : to;
@@ -631,6 +745,48 @@ final class FilmReader {
         }
         n.done();
         return c;
+    }
+
+    private static Set<String> grades() {
+        Set<String> g = new LinkedHashSet<>(Look.GRADES.keySet());
+        g.add("none");
+        return g;
+    }
+
+    private static Ease ease(Node n) { return Ease.valueOf(n.word("ease", "inout", EASES).toUpperCase(Locale.ROOT)); }
+
+    /** Joints by the names of poses, by themselves, and hands by where they are to be. */
+    private void pose(Node n, Film.Cue c) {
+        c.who = actor(n, "pose");
+        Map<com.groid.cine.perform.Posture.Joint, float[]> to = new LinkedHashMap<>();
+        JsonArray names = new JsonArray();
+        if (n.get("as") instanceof JsonArray a) names = a;
+        else if (n.has("as")) names.add(n.get("as"));
+        for (JsonElement e : names) {
+            String w = Node.norm(e instanceof JsonPrimitive p && p.isString() ? p.getAsString() : e.toString());
+            if (w.equals(com.groid.cine.perform.Posture.FREE)) for (var j : com.groid.cine.perform.Posture.Joint.values()) to.put(j, null);
+            else if (com.groid.cine.perform.Posture.NAMED.containsKey(w)) to.putAll(com.groid.cine.perform.Posture.NAMED.get(w));
+            else n.error("as", "\"" + w + "\" is no pose" + Node.hint(w, com.groid.cine.perform.Posture.names()) + ": " + String.join(", ", com.groid.cine.perform.Posture.names()));
+        }
+        boolean bends = false;
+        for (var j : com.groid.cine.perform.Posture.Joint.values()) {
+            JsonElement e = n.get(j.field());
+            if (e == null) continue;
+            to.put(j, e instanceof JsonPrimitive p && p.isString() && p.getAsString().equals("free") ? null : numbers(n, j.field(), e, 1, j.n, new float[j.n]));
+            bends |= j.field().endsWith("elbow") || j.field().endsWith("knee");
+        }
+        c.joints = to;
+        c.rightHand = Place.read(n, "right_hand", cast.keySet());
+        c.leftHand = Place.read(n, "left_hand", cast.keySet());
+        if (to.isEmpty() && c.rightHand == null && c.leftHand == null && !n.has("as") && !n.has("right_hand") && !n.has("left_hand"))
+            n.error("as", "how do they hold themselves? One of " + String.join(", ", com.groid.cine.perform.Posture.names()) + ", or joints (\"right_arm\": [80, 10, 0])");
+        Film.Role r = cast.get(c.who);
+        if (r != null && r.skin == null) {
+            if (c.rightHand != null || c.leftHand != null) n.error("pose", "a hand can only be led to a place on an actor with a \"skin\": turn the arm itself (\"right_arm\")");
+            if (bends) n.warn("pose", "the game's own models have no elbows or knees: only an actor with a \"skin\" bends them");
+        }
+        c.ticks = n.time("over", 8, 0);
+        c.ease = ease(n);
     }
 
     private String id(Node n, String key) {
@@ -642,7 +798,7 @@ final class FilmReader {
     private String actor(Node n, String key) {
         String s = member(n, key);
         if (s == null) return "";
-        if (cast.get(s).kind != Film.Kind.ACTOR) n.error(key, "\"" + s + "\" is a real body of the world: only the scene's own actors (\"entity\", \"player\") can be told what to do. Move a real one with a \"command\" or its mod");
+        if (cast.get(s).kind != Film.Kind.ACTOR) n.error(key, "\"" + s + "\" is a real body of the world: only the scene's own actors (\"entity\", \"player\", \"skin\") can be told what to do. Move a real one with a \"command\" or its mod");
         return s;
     }
 
@@ -652,6 +808,7 @@ final class FilmReader {
         c.text = text(n, "say");
         c.id = n.str("voice", "");
         c.flag = n.flag("offscreen", false);
+        c.through = n.word("through", null, Look.THROUGH);
         int read = c.text == null ? 60 : ticksToRead(plain(c.text));
         if (!c.id.isEmpty()) {
             int dot = c.id.lastIndexOf('.');

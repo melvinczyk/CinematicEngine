@@ -30,6 +30,13 @@ public final class CineClientEvents {
 
     @Mod.EventBusSubscriber(modid = CinematicEngine.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class Keys {
+        @SubscribeEvent
+        public static void onReload(net.minecraftforge.client.event.RegisterClientReloadListenersEvent e) {
+            e.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) m -> {
+                com.groid.cine.fx.Puppet.forget();
+                GradeFx.load();
+            });
+        }
         private Keys() {}
 
         @SubscribeEvent
@@ -52,7 +59,7 @@ public final class CineClientEvents {
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {
-            GameClock.tick(System.nanoTime(), Minecraft.getInstance().isPaused());
+            GameClock.tick(Video.on() ? Video.nanos() : System.nanoTime(), Minecraft.getInstance().isPaused());
             SceneSkip.tick();
             Playing.tick();
             freeze();
@@ -104,6 +111,11 @@ public final class CineClientEvents {
     @SubscribeEvent
     public static void onPlaySound(net.minecraftforge.client.event.sound.PlaySoundEvent event) {
         var s = event.getSound();
+        if (Video.on()) {
+            // (it is heard at the speed it is drawn at: the film's own are laid under it afterwards)
+            event.setSound(null);
+            return;
+        }
         if (s == null || !ClientScenes.running()) return;
         if (hushed() && !CineSound.isOwn()) {
             event.setSound(null);
@@ -151,7 +163,10 @@ public final class CineClientEvents {
     /** Before each frame: a per-frame camera path is placed for exactly this frame. */
     @SubscribeEvent
     public static void onRenderTick(TickEvent.RenderTickEvent event) {
-        if (event.phase != TickEvent.Phase.START) return;
+        if (event.phase != TickEvent.Phase.START) {
+            Video.frame();
+            return;
+        }
         GameClock.frame();
         SceneCtx c = ClientScenes.ctx();
         if (c != null) FrameTimes.frame(c);
@@ -213,7 +228,10 @@ public final class CineClientEvents {
 
     @SubscribeEvent
     public static void onRenderStage(RenderLevelStageEvent event) {
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) FocusFx.draw(event.getPartialTick());
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            FocusFx.draw(event.getPartialTick());
+            GradeFx.draw(event.getPartialTick());
+        }
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
         SceneCtx c = ClientScenes.ctx();
         CineScript s = ClientScenes.guarded();

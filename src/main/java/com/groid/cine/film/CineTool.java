@@ -109,19 +109,7 @@ public final class CineTool {
             } catch (InterruptedException e) {
                 throw new IOException(e);
             }
-            com.google.gson.JsonArray heard = new com.google.gson.JsonArray();
-            for (Film.Cue q : f.cues) {
-                if (q.id.isEmpty() || q.act != Film.Act.SAY && q.act != Film.Act.SOUND && q.act != Film.Act.LOOP) continue;
-                com.google.gson.JsonObject o = new com.google.gson.JsonObject();
-                o.addProperty("voice", q.act == Film.Act.SAY);
-                o.addProperty("id", q.id);
-                o.addProperty("at", q.at);
-                o.addProperty("ticks", q.act == Film.Act.LOOP ? q.ticks : 0);
-                o.addProperty("volume", q.act == Film.Act.SAY ? 1 : Math.min(1, q.amount));
-                o.addProperty("pitch", q.act == Film.Act.SAY ? 1 : q.pitch);
-                heard.add(o);
-            }
-            Files.writeString(Path.of(to + ".sounds.json"), heard.toString());
+            Files.writeString(Path.of(to + ".sounds.json"), f.heard().toString());
             System.out.println("clip " + to);
         }
         return bad;
@@ -327,7 +315,7 @@ public final class CineTool {
         }
         try (InputStream in = CineTool.class.getResourceAsStream("/data/cinematicengine/cine/example/" + kind + ".json")) {
             if (in == null) {
-                System.err.println("no example \"" + kind + "\": boss_intro, conversation, place, faceoff, angles, live_fight, finishing_blow, meeting or party");
+                System.err.println("no example \"" + kind + "\": boss_intro, conversation, place, faceoff, angles, live_fight, finishing_blow, meeting, party or lost_signal");
                 return 1;
             }
             if (to.toAbsolutePath().getParent() != null) Files.createDirectories(to.toAbsolutePath().getParent());

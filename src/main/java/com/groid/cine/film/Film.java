@@ -43,6 +43,15 @@ public final class Film {
         /** Drawn as light in this colour (0: as itself). */
         int ghost;
         boolean ground = true, thing, hidden;
+        /** ACTOR: a texture it is drawn from, as a player whose limbs bend; or {@code @} and somebody in the cast, a player whose skin it has. */
+        @Nullable String skin;
+        boolean slim;
+        @Nullable String offHand;
+        /** What it holds: how big (1 as players hold it), and turned how in the hand. */
+        double heldSize = 1;
+        float[] heldTurn = new float[3];
+        /** Of a {@link #skin}: where its face is, for one that acts. */
+        @Nullable com.groid.cine.perform.Face.Features features;
         /** GIVEN: it has to be a player; and the scene can do without them. */
         boolean person, optional;
     }
@@ -96,6 +105,8 @@ public final class Film {
         String name = "";
         int from, to;
         @Nullable String on, with, over, pov;
+        /** The part of its subject it is of (a hand, the feet); null: them. */
+        @Nullable String part;
         Framing first = new Framing();
         @Nullable Framing last;
         @Nullable String move;
@@ -160,7 +171,8 @@ public final class Film {
         boolean thingOn(Film f) { return on != null && f.cast.get(on).thing; }
     }
 
-    enum Act { SAY, SOUND, LOOP, FADE, FLASH, TINT, VIGNETTE, FOG, SHAKE, PUNCH, TITLE, CARD, CAPTION, PARTICLES, WALK, TURN, LOOK, SWING, HURT, FALL, HIDE, SHOW, COMMAND, EVENT, RACK }
+    enum Act { SAY, SOUND, LOOP, FADE, FLASH, TINT, VIGNETTE, FOG, SHAKE, PUNCH, TITLE, CARD, CAPTION, PARTICLES, WALK, TURN, LOOK, SWING, HURT, FALL, HIDE, SHOW, COMMAND, EVENT, RACK,
+        POSE, FACE, GRADE, AIR, WORDS, IMAGE }
 
     /** Something that happens. Which of the fields mean anything is up to the act. */
     static final class Cue implements Cloneable {
@@ -177,6 +189,14 @@ public final class Film {
         double amount = 1, pitch = 1, near = -1, spread, speed;
         int count, every, in, out;
         boolean flag, given;
+        /** POSE: the joints it speaks of; null for one: let go. And where a hand is to be. */
+        Map<com.groid.cine.perform.Posture.Joint, float[]> joints = Map.of();
+        @Nullable Place rightHand, leftHand;
+        Ease ease = Ease.INOUT;
+        /** FACE ({@link com.groid.cine.perform.Face.Part}; NaN: unsaid), GRADE ({@link Look.Grade}). */
+        float[] numbers = {};
+        /** SAY, SOUND: what it is heard through (a radio, a wall), or null. */
+        @Nullable String through;
         /** In a live scene: the shot taken that it came with. */
         @Nullable Cut owner;
 
@@ -206,6 +226,8 @@ public final class Film {
     double range;
     @Nullable Boolean ferry;
     boolean hideMobs, showViewer, quiet, music, skippable = true;
+    /** How the picture is shown: {@link Look}. */
+    final Look look = new Look();
     /** Solid parts of the set, for the checker: {@code {front, right, up, front2, right2, up2}}. */
     final List<double[]> set = new ArrayList<>();
     /** Null: a film with a script. A live one's {@link #cuts} are written as it happens: none until it runs. */
@@ -283,6 +305,24 @@ public final class Film {
     /** The part is a player's alone. */
     public boolean playerOnly(String part) { return cast.containsKey(part) && cast.get(part).person; }
 
+    /** What is heard in it, and when: for laying under a picture of it ({@code cine.py}). */
+    public com.google.gson.JsonArray heard() {
+        com.google.gson.JsonArray heard = new com.google.gson.JsonArray();
+        for (Cue q : cues) {
+            if (q.id.isEmpty() || q.act != Act.SAY && q.act != Act.SOUND && q.act != Act.LOOP) continue;
+            JsonObject o = new JsonObject();
+            o.addProperty("voice", q.act == Act.SAY);
+            o.addProperty("id", q.id);
+            o.addProperty("at", q.at);
+            o.addProperty("ticks", q.act == Act.LOOP ? q.ticks : 0);
+            o.addProperty("volume", q.act == Act.SAY ? 1 : Math.min(1, q.amount));
+            o.addProperty("pitch", q.act == Act.SAY ? 1 : q.pitch);
+            if (q.through != null) o.addProperty("through", q.through);
+            heard.add(o);
+        }
+        return heard;
+    }
+
     /** The film as its file. */
     public JsonObject json() { return json; }
 
@@ -335,4 +375,26 @@ public final class Film {
     }
 
     float fogginess(float t) { return held(Act.FOG, t, 0); }
+
+    /** The grade now ({@link Look.Grade}). */
+    float[] grade(float t) {
+        float[] g = Look.PLAIN.clone();
+        for (Cue c : cues) {
+            if (c.act != Act.GRADE) continue;
+            if (t < c.at) break;
+            float k = c.ticks <= 0 ? 1 : Math.min(1, (t - c.at) / c.ticks);
+            for (int i = 0; i < g.length; i++) g[i] += (c.numbers[i] - g[i]) * k;
+        }
+        return g;
+    }
+
+    /** What falls through the air now: its cue, or null. */
+    @Nullable
+    Cue air(float t) {
+        Cue now = null;
+        for (Cue c : cues) if (c.act == Act.AIR && c.at <= t && (c.amount > 0 || now == null)) now = c;
+        return now;
+    }
+
+    float airiness(float t) { return held(Act.AIR, t, 0); }
 }

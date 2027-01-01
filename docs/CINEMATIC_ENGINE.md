@@ -120,6 +120,18 @@ Good to know:
 - **Focus** (`client/FocusFx`) is a pass over the finished world: it is off under a shader pack.
 - A live film may not be checked by `/cine check` (there is no script to lay on the blocks): `/cine record`, then `cine.py check --take`.
 
+## Actors who act, the look, and a video (1.12.0)
+
+Fields: docs/SCENE_FILES.md (**Actors who act**; `ratio`, `grade`, `air`, `through`). Under it:
+
+- **The body** is `perform/Rig`, worked out from a `perform/Posture` (joints, each with how far it is posed) and reaches for the hands. It is pure: `fx/Puppet` draws its quads in the
+  game, `film/Pictures` offline, and the camera asks it where a hand or a mouth is. `film/Acting` says who is how at a time, as a sum of the cues, so late viewers and seeks see the same.
+- A script in Java uses them as they are: `new Rig(posture, yaw, scale, slim, null, null)`, then `Puppet.draw(...)` in `render`.
+- **The grade** (`client/GradeFx`) is one pass after the world and before the HUD; subtitles and bars stay as they are. Under a shader pack it comes after the pack's own.
+- **A voice `through` a radio** is an OpenAL filter on its own channel; without EFX it is heard plain.
+- **A video** (`client/Video`): the client runs the film alone, `TimerMixin` moves the game's clock one picture at a time, and the frames go to ffmpeg. `CineNet` is version 4 for it: the
+  engine on the server and on the clients must be of one version.
+
 ## Who watches: audiences and ferrying
 
 `SceneSpec.audience(NEARBY | LEVEL | SERVER | LISTED)`, `.range(blocks)`, `.players(list)`. A scene with `.ferry(true)` (on by default for

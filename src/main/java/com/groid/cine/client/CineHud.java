@@ -36,6 +36,8 @@ public final class CineHud {
     @Nullable private static Component speaker;
     private static int speakerColor = 0xFFB040;
     private static long lineUntil;
+    /** The line stands alone, as it was given: no name, no colour of the engine's. */
+    private static boolean bare;
     /** The subtitle's letters are typed out over this many ticks from {@link #lineAt} (0: shown whole). */
     private static int typeTicks;
     private static long lineAt;
@@ -65,10 +67,18 @@ public final class CineHud {
         speakerColor = color;
         line = text;
         typeTicks = 0;
+        bare = false;
         lineAt = begun();
         // left up a good while after it is said (until the next line replaces it): long lines need reading
         lineUntil = lineAt + ticks + 50;
         CineDebug.note("say " + text.getString());
+    }
+
+    /** A line as a film has it: alone in the lower bar, in its own colours and letters ({@code text}'s style), gone soon after it is said. */
+    public static void subtitle(Component text, int ticks) {
+        say(null, 0, text, ticks);
+        bare = true;
+        lineUntil = lineAt + ticks + 14;
     }
 
     /** As {@link #say}, the words typed out over {@code spoken} ticks (the line's own length), so they keep pace with the voice. */
@@ -174,6 +184,9 @@ public final class CineHud {
         return GameClock.time();
     }
 
+    /** The share of the height a bar takes: the last scene's, while its bars draw back. */
+    private static float shape = 0.11F;
+
     static void render(GuiGraphics g, int w, int h, float pt) {
         Minecraft mc = Minecraft.getInstance();
         float tint = CineFx.tint(pt);
@@ -185,7 +198,7 @@ public final class CineHud {
         float fl = CineFx.flash(pt);
         if (fl > 0) g.fill(0, 0, w, h, ((int) (Math.min(1F, fl) * 255) << 24) | (CineFx.flashColor() & 0xFFFFFF));
         float k = CineCamera.bars(pt);
-        int bar = Math.round(h * 0.11F * k);
+        int bar = Math.round(h * (c != null && s != null ? shape = s.bar(c, w, h) : shape) * k);
         if (k > 0) {
             g.fill(0, 0, w, bar, 0xFF000000);
             g.fill(0, h - bar, w, h, 0xFF000000);
@@ -208,6 +221,7 @@ public final class CineHud {
         SceneSkip.render(g, w, h, bar);
         float f = CineFx.fade(pt);
         if (f > 0) g.fill(0, 0, w, h, ((int) (Math.min(1F, f) * 255) << 24));
+        if (c != null && s != null) s.hudOver(c, g, w, h, pt);
     }
 
     private static void vignette(GuiGraphics g, int w, int h, float a) {
@@ -261,7 +275,7 @@ public final class CineHud {
     }
 
     private static void drawLine(GuiGraphics g, Font font, int w, int h, int bar) {
-        Component full = Component.empty().append(speaker == null ? Component.empty()
+        Component full = bare ? shown(line) : Component.empty().append(speaker == null ? Component.empty()
                         : speaker.copy().withStyle(st -> st.withColor(speakerColor).withBold(true)))
                 .append(speaker == null ? "" : "  ").append(shown(line).copy().withStyle(st -> st.withColor(0xF2EDE4)));
         // large enough to read at a glance; fades in and out

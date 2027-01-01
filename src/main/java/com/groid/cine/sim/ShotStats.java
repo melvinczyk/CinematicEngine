@@ -50,7 +50,8 @@ public final class ShotStats {
             path += step;
             turn += tn;
             rise += s.view().eye().y - prev.view().eye().y;
-            if (step < 1e-3 && tn < 0.02) dead++;
+            // (a slow float is not still: under a hundredth of a block a second is)
+            if (step < 2e-4 && tn < 0.02) dead++;
             if (lastStep >= 0) jitter += Math.abs(step - lastStep);
             lastStep = step;
         }

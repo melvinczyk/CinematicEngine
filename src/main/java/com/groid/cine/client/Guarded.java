@@ -98,6 +98,17 @@ final class Guarded implements CineScript {
         if (!g.pose().clear()) g.pose().popPose();
     }
 
+    @Override
+    public void hudOver(SceneCtx c, GuiGraphics g, int w, int h, float partial) {
+        g.pose().pushPose();
+        var at = g.pose().last();
+        run("hud", c, () -> script.hudOver(c, g, w, h, partial));
+        while (g.pose().last() != at && !g.pose().clear()) g.pose().popPose();
+        if (!g.pose().clear()) g.pose().popPose();
+    }
+
+    @Override public float bar(SceneCtx c, int w, int h) { return ask("bar", c, 0.11F, () -> script.bar(c, w, h)); }
+
     @Override public @Nullable Fog fog(SceneCtx c, float partial) { return ask("fog", c, null, () -> script.fog(c, partial)); }
 
     @Override public boolean showSelf(SceneCtx c) { return ask("showSelf", c, false, () -> script.showSelf(c)); }

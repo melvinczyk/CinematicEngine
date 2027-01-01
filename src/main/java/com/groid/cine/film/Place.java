@@ -15,10 +15,10 @@ import java.util.Set;
  * {@code "golem.feet"}); an offset from one, on its own facing ({@code {"from": "golem", "front": 2, "up": 1}}); or {@code {"world": [x, y, z]}}.
  *
  * @param who  the cast member it is measured from, or null for the anchor
- * @param part which part of them ({@code eyes}, {@code middle}, {@code feet}, {@code top}), or null for whatever suits its use
+ * @param part which part of them ({@link com.groid.cine.perform.Rig#PARTS}), or null for whatever suits its use
  */
 record Place(@Nullable String who, @Nullable String part, double front, double right, double up, @Nullable Vec3 world) {
-    static final List<String> PARTS = List.of("eyes", "middle", "feet", "top");
+    static final List<String> PARTS = com.groid.cine.perform.Rig.PARTS;
 
     static Place at(double front, double right, double up) { return new Place(null, null, front, right, up, null); }
 

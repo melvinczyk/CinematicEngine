@@ -24,8 +24,10 @@ the game has differed from its preview. On a new machine: `ln -s "$PWD/skills/fi
 - Films (`film/`): `FilmReader` (fields, errors) → `Film` (the model; screen state as sums of the time) → `Staging` (bodies and camera; the game and the checker
   both ask it) → `FilmScript` (client), `Films` (server, files, commands and events), `FilmCheck` + `Pictures` + `CineTool` (offline). A new field: read it in
   `FilmReader`, use it, put it in `docs/SCENE_FILES.md` (a test fails until it is there) and in `FilmCheck.FIXES` if it puts a finding right.
+- Posed actors: `perform/Posture` (joints, named poses) + `perform/Face` → `perform/Rig` (the body: quads, hands, parts; pure maths) ← `film/Acting` (who is how at a time). `fx/Puppet` draws it in the
+  game and `Pictures` offline, from the same quads. The same for `fx/Air` (flakes), and `grade.fsh` and `Pictures.grade`: change one, change the other. `client/Video` films to a file; `TimerMixin` gives it its clock.
 - Live films: `LiveTicker` (server: what happened, when it is over) → `Director` (each client: writes `Film.cuts` as it goes) → `Staging`; `Rehearsal` plays made-up or recorded
   fights through the same director. Framing that scripted scenes share is locked by scenes already approved: a change for live ones goes behind `film.live != null`.
 - Anything on the screen that lasts must be worked out from the scene's time, not left by a cue: viewers join late, and scenes are seeked and skipped.
-- In the game: `./gradlew runClient -Pcinebench=films` plays the examples and logs `[bench] ok` / `WRONG`; `-Pcinebench` measures how evenly scenes play.
+- In the game: `./gradlew runClient -Pcinebench=films` (`=posed`: only the scene of posed actors, and a video made of it) plays the examples and logs `[bench] ok` / `WRONG`; `-Pcinebench` measures how evenly scenes play.
 - `src/main/resources/data/cinematicengine/mob_sizes.json`: the vanilla mobs' height and width, for the checker.

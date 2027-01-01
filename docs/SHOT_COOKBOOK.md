@@ -19,6 +19,8 @@ Pick by the feeling first, and the shot second (docs/DIRECTING.md, 1). A good sc
 | Something was there all along | `reveal_left`, or `pull_out` from the face | the frame gives it away, not a cut | showing it in the shot before |
 | Panic | `handheld` 0.3, `lead`, short shots | the camera is as lost as they are | handheld in a calm scene |
 | A place | `epic`, a person small in it | we are going somewhere | an empty landscape for five seconds |
+| Somebody breaks | one `close`, five to nine seconds, a hand, the eyes | we are let in, and not let out | cutting away when it gets hard |
+| Somebody was watching | their head, huge and soft at the edge; her tiny, far off | she is alone, and she is not | showing their face |
 | Alone, after | `wide` or `crane_up`, long, nothing happening | the scene breathes out | cutting to black on the last word |
 
 ## Somebody arrives
@@ -84,6 +86,31 @@ The focus tells us; they do not know yet.
   { "on": "foe", "size": "medium", "angle": 22, "focus": "foe", "for": "3.5s", "do": [ { "rack": "giant", "at": 30, "over": 12 }, { "sound": "minecraft:entity.warden.heartbeat", "pitch": 0.6, "at": 30 } ] },
   { "on": "giant", "style": "loom", "for": "2.5s", "do": [ { "shake": 0.5, "at": 4 } ] },
   { "on": "hero", "with": "giant", "size": "wide", "tilt": 8, "for": "3s" }
+]
+```
+
+## A voice on the radio
+
+Two people who cannot see each other. Stay with the one who listens: the voice is `offscreen` and `through` the radio, and its lines land on her face. The
+whole of it: `cine.py new <file> lost_signal`. Her and him with a `skin` (docs/SCENE_FILES.md, Actors who act), and in the film's `cues` a `grade`, `air`, a near `fog`.
+
+```json
+[
+  { "on": "hero", "size": "close", "angle": -24, "tilt": 12, "lens": 34, "move": "push_in", "amount": 0.25, "tags": ["establishing"], "say": "Are you there?" },
+  { "on": "hero", "part": "right_hand", "size": 0.85, "angle": -48, "tilt": -24, "lens": 36, "say": [ { "say": "Keep walking.", "by": "foe", "offscreen": true, "through": "radio" } ] },
+  { "on": "hero", "size": "wide", "angle": -62, "place": [-0.6, -0.3], "move": "push_in", "amount": 0.3, "say": "Not without you." },
+  { "on": "hero", "size": "close", "angle": -16, "tilt": 6, "lens": 30, "move": "push_in", "amount": 0.4, "for": "6s", "do": [ { "sound": "minecraft:block.sculk_sensor.clicking", "through": "radio", "at": 20 } ] }
+]
+```
+
+## Somebody was watching
+
+Boots first, then over their shoulder. The camera is put by `eye` off their head, so it stays at the edge; `focus` keeps her sharp and them soft.
+
+```json
+[
+  { "on": "foe", "part": "feet", "size": 0.95, "angle": 40, "tilt": 4, "lens": 40, "for": "2.5s", "tags": ["establishing"] },
+  { "on": "hero", "eye": { "from": "foe.head", "front": -0.6, "right": 0.62, "up": 0.05 }, "look": "hero.head", "focus": "hero", "lens": 40, "for": "3s", "tags": ["dominant", "see:foe"] }
 ]
 ```
 

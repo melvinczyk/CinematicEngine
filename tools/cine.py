@@ -5,9 +5,10 @@
                  --brief               findings only;  --strict: warnings fail it too
   cine.py frames <file or folder>...   a picture of every shot (its start, middle and end); --out DIR (default build/cine)
   cine.py clip   <file or folder>...   the whole of it moving, with its sounds where they can be found (.mp4; needs ffmpeg); --out DIR
+  cine.py sound  <video.mp4>...        lays a scene's sounds under a video made of it in the game (/cine video); --assets DIR for a mod's own
   cine.py track  <file or folder>...   every tick's camera, places and cues as JSON, for a mod's own drawer; --out DIR
   cine.py new    <file> [example]      starts one from an example: boss_intro (default), conversation, place, faceoff, angles,
-                                       live_fight, finishing_blow, meeting, party
+                                       live_fight, finishing_blow, meeting, party, lost_signal
 
 A live scene ("live": { }) is rehearsed: played out many times, each time differently, and every run is checked. What is pictured is the worst run.
                  --runs N              how many (40);  --seed N: picture this run;  --take FILE: a fight recorded in the game (/cine record)
@@ -51,7 +52,7 @@ def classpath(env):
 
 def main():
     args = sys.argv[1:]
-    if len(args) < 2 or args[0] not in ("check", "frames", "clip", "track", "new"):
+    if len(args) < 2 or args[0] not in ("check", "frames", "clip", "track", "new", "sound"):
         sys.exit(__doc__)
     roots = []
     while "--assets" in args:
@@ -62,6 +63,11 @@ def main():
         for p in [Path(a).resolve(), *Path(a).resolve().parents]:
             if (p / "assets").is_dir() and p not in roots:
                 roots.append(p)
+    if args[0] == "sound":
+        for a in args[1:]:
+            score(Path(a).resolve(), roots)
+            print(a)
+        return
     voices = sorted({v.parent.name for r in roots for v in r.glob("assets/*/voice")})
     env = dict(os.environ)
     home = java_home()
@@ -108,11 +114,15 @@ def vanilla():
     return {}
 
 
+# what the game's filters leave of a sound (CineSound.left), near enough
+THROUGH = {"radio": ",highpass=f=500:p=2,lowpass=f=2800:p=2,acrusher=bits=9:mix=0.25", "phone": ",highpass=f=300:p=2,lowpass=f=3400:p=2", "wall": ",lowpass=f=420:p=2,volume=0.7",
+           "water": ",lowpass=f=260:p=2", "far": ",lowpass=f=1200,volume=0.4"}
+
+
 def score(clip, roots):
     """Lays the sounds of a clip under it: those whose files are in the resources known here (a voice bank's lines, a mod's own sounds) or are the game's."""
     listed = Path(str(clip) + ".sounds.json")
     heard = json.loads(listed.read_text())
-    listed.unlink()
     index = vanilla()
     for r in roots:
         for f in r.glob("assets/*/sounds.json"):
@@ -134,16 +144,18 @@ def score(clip, roots):
     if missing:
         print("not heard in the clip (their files are not here): " + ", ".join(sorted(missing)), file=sys.stderr)
     if not use:
+        listed.unlink()
         return
     cmd, mix = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(clip)], []
     for i, (h, file) in enumerate(use):
         cmd += ["-i", str(file)]
-        long = f",atrim=0:{h['ticks'] / 20}" if h["ticks"] else ""
+        long = THROUGH.get(h.get("through"), "") + (f",atrim=0:{h['ticks'] / 20}" if h["ticks"] else "")
         mix.append(f"[{i + 1}:a]aresample=44100,asetrate={int(44100 * h['pitch'])},aresample=44100{long},volume={h['volume']},adelay={h['at'] * 50}:all=1[s{i}]")
     mix.append("".join(f"[s{i}]" for i in range(len(use))) + f"amix=inputs={len(use)}:normalize=0,alimiter=limit=0.95,apad[a]")
     done = clip.with_suffix(".sound.mp4")
     if subprocess.run([*cmd, "-filter_complex", ";".join(mix), "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-shortest", str(done)]).returncode == 0:
         done.replace(clip)
+        listed.unlink()
 
 
 if __name__ == "__main__":

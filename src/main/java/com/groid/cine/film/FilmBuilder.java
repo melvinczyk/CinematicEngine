@@ -41,6 +41,11 @@ public final class FilmBuilder {
             for (double d : a) l.add(d);
             return l;
         }
+        if (v instanceof String[] a) {
+            JsonArray l = new JsonArray();
+            for (String s : a) l.add(s);
+            return l;
+        }
         return new JsonPrimitive(String.valueOf(v));
     }
 
@@ -83,6 +88,9 @@ public final class FilmBuilder {
         json.add("live", o);
         return this;
     }
+
+    /** An actor made from a player skin, who can be posed and has a face. */
+    public FilmBuilder puppet(String name, String skin, Consumer<Role> who) { return cast(name, who.andThen(r -> r.put("skin", skin))); }
 
     /** An actor this scene alone has. */
     public FilmBuilder actor(String name, String entity, Consumer<Role> who) { return cast(name, who.andThen(r -> r.put("entity", entity))); }
@@ -210,6 +218,17 @@ public final class FilmBuilder {
         public Shot command(String line) { return cue("command", line); }
 
         public Shot event(String name) { return cue("event", name); }
+
+        /** An actor with a skin takes a pose, or a few laid on each other. */
+        public Shot pose(String who, int over, String... as) { return cue("pose", who, "as", as, "over", over); }
+
+        public Shot face(String who, String as, int over) { return cue("face", who, "as", as, "over", over); }
+
+        public Shot grade(String name) { return cue("grade", name); }
+
+        public Shot air(String what, double amount) { return cue("air", what, "amount", amount); }
+
+        public Shot words(String said, double size, int ticks) { return cue("words", said, "size", size, "for", ticks); }
 
         public Shot shot(String on) { return FilmBuilder.this.shot(on); }
 

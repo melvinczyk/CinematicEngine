@@ -210,6 +210,7 @@ public final class ClientScenes {
         script = guarded = null;
         CineFx.over();
         FocusFx.off();
+        GradeFx.off();
         CineSound.stopRamps();
         CineHud.clearCaptions();
         restoreNightVision();
