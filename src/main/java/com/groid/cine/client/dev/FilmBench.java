@@ -129,6 +129,7 @@ final class FilmBench {
 
     private static void lay(Minecraft mc, MinecraftServer server) {
         laid = true;
+        mc.options.chatVisibility().set(net.minecraft.world.entity.player.ChatVisiblity.HIDDEN);
         Films.onEvent("bench", (s, t) -> serverEvent++);
         FilmScript.onEvent("bench", c -> clientEvent++);
         Films.register(Film.of("bench:cues").actor("cow", "minecraft:cow", r -> r.at(0, 0, 0))
@@ -151,7 +152,7 @@ final class FilmBench {
         String golem = "summon minecraft:iron_golem ~ ~ ~-3 {Tags:[a]}", zombie = "summon minecraft:zombie ~ ~ ~3 {Tags:[b],Health:60f,Attributes:[{Name:'generic.max_health',Base:60}],ArmorItems:[{},{},{},{id:'minecraft:iron_helmet',Count:1b}]}";
         live(mc, server, "live_fight", golem + ";" + zombie, " on @e[tag=a,limit=1] with @e[tag=b,limit=1]", t -> {
             if (t == 60) say(run(server, "cine signal phase @e[tag=a,limit=1]") == 1, "a live scene is told of a phase");
-            if (t == 30) say(!com.groid.cine.client.Playing.on() || mc.player.getHealth() > 0, "its player plays on");
+            if (t == 5) say(run(server, "cine record bench 8 @e[tag=a,limit=1] @e[tag=b,limit=1]") == 1, "a fight is recorded");
             if (t == 200) run(server, "kill @e[tag=a]");
         }, 4);
         live(mc, server, "finishing_blow", golem + ";" + zombie.replace("60", "20"), " with @e[tag=a,limit=1] @e[tag=b,limit=1]", t -> { }, 2);
@@ -170,6 +171,7 @@ final class FilmBench {
         STEPS.add(() -> {
             SceneCtx c = ClientScenes.ctx();
             if (c == null || c.t() < 10) return false;
+            mc.setScreen(null);
             if (stood[0] == null) {
                 say(com.groid.cine.client.Playing.on(), "the player plays under it");
                 stood[0] = server.getPlayerList().getPlayers().get(0).position();
@@ -179,6 +181,16 @@ final class FilmBench {
             mc.options.keyUp.setDown(false);
             double went = server.getPlayerList().getPlayers().get(0).position().distanceTo(stood[0]);
             say(went > 2, String.format(java.util.Locale.ROOT, "the server sees them walk: %.1f blocks", went));
+            run(server, "tp @a 8.5 -60 75 0 0");
+            return true;
+        });
+        // back to back with it, and the camera anywhere: a click is a blow at it
+        STEPS.add(() -> {
+            mc.setScreen(null);
+            if (waited == 25) net.minecraft.client.KeyMapping.click(mc.options.keyAttack.getKey());
+            if (waited < 40) return false;
+            say(server.submit(() -> server.overworld().getEntities(net.minecraft.world.entity.EntityType.IRON_GOLEM, g -> g.getHealth() < g.getMaxHealth()).size()).join() == 1,
+                    "the player's blow finds the boss before them");
             run(server, "cine stop");
             return true;
         });

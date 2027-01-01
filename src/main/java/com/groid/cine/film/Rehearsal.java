@@ -486,6 +486,12 @@ final class Rehearsal implements Stage {
     @Override
     public boolean here(Film.Role r) { return !came.containsKey(r.name); }
 
+    @Override
+    public boolean gone(Film.Role r) {
+        Body b = bodies.get(r.name);
+        return b != null && b.dead >= 0 && t - b.dead > LiveWorld.LEFT;
+    }
+
     /** The world is drawn a tick behind itself, between the last it knows and the one before: so is this. */
     @Override
     @Nullable

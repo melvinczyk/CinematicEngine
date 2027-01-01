@@ -23,6 +23,9 @@ interface Stage {
     /** They are there to be filmed (a live scene leaves out the shots of who is not). */
     default boolean here(Film.Role r) { return true; }
 
+    /** They were here, and are not any more: dead, and what was left of them gone. */
+    default boolean gone(Film.Role r) { return false; }
+
     /**
      * A real body as an operator follows it: the hops and the knocks taken out. A live scene's camera hangs on this; what is drawn is {@link #real}.
      */

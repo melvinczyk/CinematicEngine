@@ -11,10 +11,21 @@ are given time, and the game shows the same picture that was approved.
 Read with it, in the Cinematic Engine's repository (this skill lives in its `skills/`): `docs/SCENE_FILES.md` (writing a scene), `docs/DIRECTING.md` (shots,
 cuts, camera moves, what the checker measures). This skill is what neither of them can check.
 
+- `docs/SHOT_COOKBOOK.md` (the engine's repository): what to film for a given moment, ready to paste. **Look the moment up before inventing a shot.**
+- `references/live.md`: a scene of what really happens: a running fight, a finishing blow, players talking. **Read it before writing one.**
 - `references/craft.md`: pace, acting, faces, voices, captions, music, sound, crowds, light, effects. **Read it before writing the beats.**
 - `references/building.md`: starting from nothing, film or Java, rigs, voices, songs, a scene in the middle of a fight. **Read it before the first asset or class.**
 - `references/preview-and-game.md`: the offline preview, the checks, and every way the game has differed from it. **Read it before building the preview, and
   again before the first run in the game.**
+
+## Script or live?
+
+| | |
+|---|---|
+| The words, the acting or the timing matter; it is the same every time | A script (a film, or Java) |
+| It is a fight, real players, or anything nobody can foresee | A live scene: a film with `"live"`, `references/live.md` |
+| Real players on their marks, doing nothing of their own (a face-off, an arrival) | A script with `"is": "player"` parts |
+| A boss's phase change in the middle of a fight | A script if the boss has an animation for it; else a live scene that is told of it (`signals`) |
 
 ## The order of work
 

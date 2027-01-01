@@ -28,6 +28,9 @@ final class LiveWorld implements Stage {
         }
     }
 
+    /** So long after a death there is nobody to see there. */
+    static final int LEFT = 20;
+
     private final SceneCtx c;
     private final Film film;
     private final Function<Film.Role, Entity> who;
@@ -62,6 +65,8 @@ final class LiveWorld implements Stage {
                 if (e instanceof LivingEntity l && l.isDeadOrDying()) k.fallen = l.deathTime;
             } else if (e instanceof LivingEntity l && l.isDeadOrDying()) k.fallen++;
             else k.fallen = -1;
+            // (a player who has come back is another body)
+            k.id = e.getId();
             k.was = k.now;
             k.now = k.fallen >= 0 ? b.fallen(k.fallen) : b;
             k.steady.tick(k.now);
@@ -84,6 +89,12 @@ final class LiveWorld implements Stage {
 
     @Override
     public boolean here(Film.Role r) { return cast.containsKey(r.name); }
+
+    @Override
+    public boolean gone(Film.Role r) {
+        Kept k = cast.get(r.name);
+        return k != null && k.fallen > LEFT;
+    }
 
     @Override
     @Nullable

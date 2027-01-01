@@ -360,7 +360,7 @@ public final class FilmCheck {
                 List<String> who = new ArrayList<>(Staging.subjects(c));
                 who.removeIf(n -> !s.here(n));
                 // a pan that lands out of a blur, a face that comes out from behind something: what they break, they break on purpose
-                if (c.move != null && c.move.startsWith("whip")) for (String r : List.of("cam.turn", "comp.frame", "comp.edge", "sight.primary")) tags.add("break:" + r);
+                if (c.move != null && c.move.startsWith("whip")) for (String r : List.of("cam.turn", "comp.frame", "comp.edge", "sight.primary", "cont.eyeline", "cont.direction")) tags.add("break:" + r);
                 if (c.move != null && c.move.startsWith("reveal")) for (String r : List.of("comp.frame", "comp.edge", "sight.primary", "size.intent")) tags.add("break:" + r);
                 if (c.group()) tags.add("dominant");
                 if (film.live != null && l.isEmpty() && c.with != null) tags.add("establishing");

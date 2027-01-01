@@ -5,6 +5,8 @@ How to make a scene that is not stiff, bland or boring, and how the engine's sim
 critic cannot see (marked **[craft]**). The numbers are where the critic draws its lines; a scene may break any of them on purpose by
 saying so (`Take.tags`: `"break:<rule id>"`).
 
+What to film for a given moment, ready to paste, and how to write a live scene: `SHOT_COOKBOOK.md`.
+
 What no checker sees (pace, acting, voices, music, sound, crowds, light) is in `../skills/filming-cutscenes/references/craft.md`.
 
 Sources are at the end. Where they disagree, the choice made here is the one that suits short, comic, game-engine scenes.
@@ -170,10 +172,24 @@ timing, staging, arcs, exaggeration, appeal.
 | even speed | `CamPath.uniform(ease)` | a keyed path travelled at one eased speed end to end: no lurch where keys are unevenly spaced |
 | grade | `client/Grade` (vignette, wash) + `Envelope` | a shot's mood: cold closing in, a warm memory |
 
+| throw | a film's `whip_left`, `whip_right` | surprise, a joke: the camera only now noticed |
+| uncover | a film's `reveal_left`, `reveal_right` | it was there all along |
+| passing the focus | a film's `focus` and `rack` | look there instead; we know before they do |
+| slow motion | a live film's `replay` | this is the moment it was decided |
+
 **[craft]** Every move has a reason (a feeling or a reveal), starts and ends eased, and lands on a composed frame. A locked-off camera with only `drift` on it reads as a security camera: an
 operated shot travels a few degrees round its subject and in a little over the take, centred on the take's middle so the composed
 frame is still there when the critic measures it.
 
+
+## 10. Live scenes
+
+The critic holds a live scene (`"live"`) to the same rules, by share: a rule broken for more than 1% of the time, or at more than 10% of the cuts, over forty
+different runs fails it; 0.3% and 3% warn. A single bad frame in one run of a fight nobody foresaw does not. Its camera may move and turn a little faster, since it follows what it cannot foresee.
+Besides: `live.seen` (whoever the shot is of is on the screen and not hidden for 90% of the time) and `live.missed` (80% of the great moments were shown).
+
+- **[craft]** A director with less to choose from is a better one: a few shots that are each right anywhere beat many that are right once.
+- **[craft]** Let what happens cut the scene, and let the lulls be lulls. A cut for every hit is noise.
 
 ## Sources
 

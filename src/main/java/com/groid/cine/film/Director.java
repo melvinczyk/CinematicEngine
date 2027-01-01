@@ -114,7 +114,7 @@ final class Director {
                 lost = 0;
             }
             News big = closing ? null : pressing(cur, ran);
-            boolean over = t >= cur.to, gone = wall || lost >= LOST && ran >= glimpse(cur) && cur.replay == 0;
+            boolean over = t >= cur.to, gone = wall || (lost >= LOST || empty(cur)) && ran >= glimpse(cur) && cur.replay == 0;
             if (big != null || over || gone) {
                 Film.Cut next = best(t, cur, big);
                 if (next != null) {
@@ -140,6 +140,13 @@ final class Director {
         return Math.min(c.least, (int) Math.ceil((s == null ? 1.5 : s.shortest) * 20 * 0.6));
     }
 
+    /** It is of somebody who is gone, and not because of how they went. */
+    private boolean empty(Film.Cut c) {
+        if (c.replay > 0 || c.when.stream().anyMatch(m -> m.what().equals("death") || m.what().equals("end"))) return false;
+        for (String s : new String[]{c.on, c.over, c.pov, c.group() ? null : c.with}) if (s != null && staging.stage.gone(film.cast.get(s))) return true;
+        return false;
+    }
+
     /** What is no shot at all of its size, only a flicker of one. */
     private static int half(Film.Cut c) {
         Take.Size s = c.first.size;
@@ -154,7 +161,8 @@ final class Director {
             int r = n.rank();
             boolean bigger = r >= 7 && r > rank;
             if (cur.replay > 0 && ran < cur.ticks()) continue;
-            if (ran < (bigger ? glimpse(cur) : r >= 5 ? cur.least : Math.max(cur.least, cur.ticks() * 0.6))) continue;
+            // (a death is over in a second)
+            if (ran < (bigger ? r >= 10 ? Math.min(8, glimpse(cur)) : glimpse(cur) : r >= 5 ? cur.least : Math.max(cur.least, cur.ticks() * 0.6))) continue;
             // a great moment is not left for a small one
             if (rank > r && ran < cur.ticks() * 0.8) continue;
             // the same small thing again and again is shown now and then: what it is a part of is the story
@@ -165,7 +173,7 @@ final class Director {
     }
 
     private boolean ready(Film.Cut c) {
-        if (c.once && spent.contains(c)) return false;
+        if (c.once && spent.contains(c) || empty(c)) return false;
         for (String s : new String[]{c.on, c.over, c.pov, c.focus}) if (s != null && !staging.here(s)) return false;
         if (c.group()) return Staging.subjects(c).stream().filter(staging::here).count() > 1;
         return c.with == null || staging.here(c.with);
@@ -263,6 +271,11 @@ final class Director {
             s -= at == t ? trouble(v, x, t) : trouble(v, x, at) * 0.5;
         }
         for (int i = 1; i < 6; i++) if (walled(v, t + v.span * i / 6F)) s -= 6 - i;
+        // what is shown again has already happened: all of it can be looked at first
+        if (v.replay > 0) for (int i = 1; i < 6; i++) {
+            Shot x = staging.tried(v, t + v.span * i / 6F);
+            if (x != null) s -= trouble(v, x, t + v.span * i / 6F) * 0.5;
+        }
         // turned from what it says: as little as will do
         if (v.first.angle != null) {
             double said = c.first.angle != null ? c.first.angle : c.with != null ? across(v, t) : 30;
@@ -289,7 +302,7 @@ final class Director {
         // two pictures so alike that the cut is a hiccup
         View a = View.of(on), b = View.of(first);
         if (a.turnTo(b) < 22 && on.eye().distanceTo(first.eye()) < 2.8 && Math.max(on.fov(), first.fov()) / Math.min(on.fov(), first.fov()) < 1.35) s -= 12;
-        if (v.replay == 0 && cur.replay == 0 && v.on != null && cur.on != null) s -= crosses(cur, v, a, b, t);
+        if (v.replay == 0 && v.on != null && cur.on != null) s -= crosses(cur, v, a, b, t);
         return s;
     }
 
