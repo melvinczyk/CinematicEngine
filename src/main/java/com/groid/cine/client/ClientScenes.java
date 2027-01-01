@@ -35,7 +35,8 @@ public final class ClientScenes {
     public static void film(String key, String json) {
         var film = com.groid.cine.film.Film.read(key, json);
         if (!film.ok()) CinematicEngine.LOG.error("[cine] film '{}' cannot be shown here: {}", key, String.join("; ", film.problems()));
-        else register(key, () -> new com.groid.cine.film.FilmScript(film));
+        // (a live one is written in as it runs: each showing has its own)
+        else register(key, () -> new com.groid.cine.film.FilmScript(film.live() ? com.groid.cine.film.Film.read(key, json) : film));
     }
 
     /** Scenes whose key passes {@code keys} silence the world's own sounds while they play. */
@@ -147,7 +148,8 @@ public final class ClientScenes {
     public static void clock(int id, int tick, boolean paused, boolean sync) {
         if (ctx == null || ctx.id != id) return;
         if (sync) {
-            ctx.sync(tick);
+            // (a live scene goes by what it sees, a tick of it to a tick of the world)
+            if (!(script instanceof com.groid.cine.film.FilmScript f && f.live())) ctx.sync(tick);
             return;
         }
         if (tick < ctx.t()) ctx.lastTick = tick - 1;
@@ -155,6 +157,18 @@ public final class ClientScenes {
         else if (guarded != null && ctx.lastTick != Integer.MIN_VALUE && tick - ctx.lastTick > CATCH_UP) guarded.catchUp(ctx, ctx.lastTick + 1, tick - CATCH_UP - 1);
         ctx.set(tick, paused);
         CineDebug.note((paused ? "held at " : "running from ") + tick);
+    }
+
+    /** Who has the film's parts. */
+    public static void cast(int id, Map<String, Integer> parts) {
+        if (ctx != null && ctx.id == id) ctx.cast.putAll(parts);
+    }
+
+    /** Something has happened in the live scene playing. */
+    public static void signal(int id, String what, String who, @Nullable net.minecraft.network.chat.Component words) {
+        if (ctx == null || ctx.id != id || guarded == null) return;
+        guarded.signal(ctx, what, who, words);
+        CineDebug.note(who.isEmpty() ? what : what + ": " + who);
     }
 
     public static void subject(int id, int entity) {
@@ -195,6 +209,7 @@ public final class ClientScenes {
         ctx = null;
         script = guarded = null;
         CineFx.over();
+        FocusFx.off();
         CineSound.stopRamps();
         CineHud.clearCaptions();
         restoreNightVision();

@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * operator's scene overlay on or off.
  */
 public final class CineNet {
-    private static final String VERSION = "2";
+    private static final String VERSION = "3";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(CinematicEngine.id("main"),
             () -> VERSION, VERSION::equals, VERSION::equals);
 
@@ -64,6 +64,16 @@ public final class CineNet {
             b.writeBoolean(m.sync());
         }, b -> new Clock(b.readVarInt(), b.readVarInt(), b.readBoolean(), b.readBoolean()), Clock::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(7, FilmData.class, FilmData::encode, FilmData::decode, FilmData::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(8, Cast.class, (m, b) -> {
+            b.writeVarInt(m.id());
+            b.writeMap(m.parts(), FriendlyByteBuf::writeUtf, FriendlyByteBuf::writeVarInt);
+        }, b -> new Cast(b.readVarInt(), b.readMap(FriendlyByteBuf::readUtf, FriendlyByteBuf::readVarInt)), Cast::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(9, Signal.class, (m, b) -> {
+            b.writeVarInt(m.id());
+            b.writeUtf(m.what());
+            b.writeUtf(m.who());
+            b.writeNullable(m.words(), FriendlyByteBuf::writeComponent);
+        }, b -> new Signal(b.readVarInt(), b.readUtf(), b.readUtf(), b.readNullable(FriendlyByteBuf::readComponent)), Signal::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(6, Debug.class, (m, b) -> b.writeVarInt(m.mode()), b -> new Debug(b.readVarInt()), Debug::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
@@ -146,6 +156,22 @@ public final class CineNet {
 
         void handle(Supplier<NetworkEvent.Context> ctx) {
             ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.film(key, json)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    /** Who has which part ({@code "is": "player"}, {@code "given"}), by entity id: sent after the {@link Start}. */
+    public record Cast(int id, java.util.Map<String, Integer> parts) {
+        void handle(Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.cast(id, parts)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    /** Something has happened in a live scene, to whoever has the part {@code who} (or ""); {@code words}: what they said, when it is that. */
+    public record Signal(int id, String what, String who, @org.jetbrains.annotations.Nullable net.minecraft.network.chat.Component words) {
+        void handle(Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> com.groid.cine.client.ClientScenes.signal(id, what, who, words)));
             ctx.get().setPacketHandled(true);
         }
     }

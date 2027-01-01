@@ -86,6 +86,45 @@ final class FilmBench {
 
     private static int taken;
 
+    /** A live example, its players' parts given to anybody (there is one player here): that it cuts, follows, and ends when it should. */
+    private static void live(Minecraft mc, MinecraftServer server, String id, String set, String how, java.util.function.Consumer<Integer> during, int least) {
+        String key = "bench:" + id.replace('/', '_');
+        STEPS.add(() -> {
+            run(server, "difficulty easy");
+            run(server, "kill @e[type=!player]");
+            for (String line : set.split(";")) if (!line.isBlank()) run(server, line.trim());
+            Films.register(Film.read(key, Films.get("cinematicengine:example/" + id).json().toString().replace("\"is\":\"player\"", "\"is\":\"given\"")));
+            return true;
+        });
+        STEPS.add(() -> waited > 25);
+        STEPS.add(() -> {
+            say(run(server, "cine play " + key + how) == 1, "play " + id);
+            SHOTS.clear();
+            return true;
+        });
+        int[] last = {-1, 0, 0, 0};
+        STEPS.add(() -> {
+            SceneCtx c = ClientScenes.ctx();
+            if (c != null && ClientScenes.script() instanceof FilmScript f) {
+                String shot = f.shotName(c);
+                if (c.t() != last[0]) during.accept(c.t());
+                last[0] = c.t();
+                if (shot != null) {
+                    last[1]++;
+                    if (SHOTS.add(shot)) taken = c.t();
+                    if (c.t() == taken + 14) Screenshot.grab(mc.gameDirectory, "film_" + id + "_" + SHOTS.size() + ".png", mc.getMainRenderTarget(), m -> { });
+                    var s = f.preview(c, c.t());
+                    if (s == null) last[2]++;
+                    else if (!mc.level.getBlockState(BlockPos.containing(s.eye())).isAir()) last[3]++;
+                }
+            }
+            if (!ended()) return false;
+            say(SHOTS.size() >= least, id + ": " + SHOTS.size() + " shots in " + last[0] + " ticks: " + SHOTS);
+            say(last[1] > 0 && last[2] == 0 && last[3] * 50 <= last[1], id + ": a camera all through (" + last[2] + " without, " + last[3] + " in a block, of " + last[1] + ")");
+            return true;
+        });
+    }
+
     private static int shots(String key) { return Films.get(key).json().getAsJsonArray("shots").size(); }
 
     private static void lay(Minecraft mc, MinecraftServer server) {
@@ -108,6 +147,42 @@ final class FilmBench {
         STEPS.add(() -> run(server, "kill @e[type=iron_golem]") >= 0);
         play(mc, server, "conversation", "");
         play(mc, server, "place", "");
+        play(mc, server, "angles", "");
+        String golem = "summon minecraft:iron_golem ~ ~ ~-3 {Tags:[a]}", zombie = "summon minecraft:zombie ~ ~ ~3 {Tags:[b],Health:60f,Attributes:[{Name:'generic.max_health',Base:60}],ArmorItems:[{},{},{},{id:'minecraft:iron_helmet',Count:1b}]}";
+        live(mc, server, "live_fight", golem + ";" + zombie, " on @e[tag=a,limit=1] with @e[tag=b,limit=1]", t -> {
+            if (t == 60) say(run(server, "cine signal phase @e[tag=a,limit=1]") == 1, "a live scene is told of a phase");
+            if (t == 30) say(!com.groid.cine.client.Playing.on() || mc.player.getHealth() > 0, "its player plays on");
+            if (t == 200) run(server, "kill @e[tag=a]");
+        }, 4);
+        live(mc, server, "finishing_blow", golem + ";" + zombie.replace("60", "20"), " with @e[tag=a,limit=1] @e[tag=b,limit=1]", t -> { }, 2);
+        live(mc, server, "meeting", "summon minecraft:villager ~-1.3 ~ ~ {Tags:[a],NoAI:1b,Rotation:[-90f,0f]};summon minecraft:villager ~1.3 ~ ~ {Tags:[b],NoAI:1b,Rotation:[90f,0f]}", " with @e[tag=a,limit=1] @e[tag=b,limit=1]", t -> { }, 2);
+        live(mc, server, "party", "summon minecraft:villager ~-1.7 ~ ~ {Tags:[a]};summon minecraft:villager ~ ~ ~ {Tags:[b]};summon minecraft:villager ~1.7 ~ ~ {Tags:[c]}", " with @e[tag=a,limit=1] @e[tag=!a,type=villager]", t -> { }, 3);
+        // the real player, playing: the keys move them, into the picture
+        STEPS.add(() -> {
+            run(server, "kill @e[type=!player]");
+            run(server, "summon minecraft:iron_golem ~ ~ ~ {Tags:[a],NoAI:1b}");
+            run(server, "tp @a 8.5 -60 84.5 180 0");
+            return true;
+        });
+        STEPS.add(() -> waited > 20);
+        STEPS.add(() -> run(server, "cine play cinematicengine:example/live_fight on @e[tag=a,limit=1] with @a[limit=1]") >= 0);
+        Vec3[] stood = {null};
+        STEPS.add(() -> {
+            SceneCtx c = ClientScenes.ctx();
+            if (c == null || c.t() < 10) return false;
+            if (stood[0] == null) {
+                say(com.groid.cine.client.Playing.on(), "the player plays under it");
+                stood[0] = server.getPlayerList().getPlayers().get(0).position();
+                mc.options.keyUp.setDown(true);
+            }
+            if (c.t() < 40) return false;
+            mc.options.keyUp.setDown(false);
+            double went = server.getPlayerList().getPlayers().get(0).position().distanceTo(stood[0]);
+            say(went > 2, String.format(java.util.Locale.ROOT, "the server sees them walk: %.1f blocks", went));
+            run(server, "cine stop");
+            return true;
+        });
+        STEPS.add(FilmBench::ended);
         BlockPos gold = BlockPos.containing(8.5, -57, 72.5);
         STEPS.add(() -> run(server, "cine play bench:cues") >= 0);
         STEPS.add(() -> {

@@ -57,8 +57,54 @@ public final class FilmScript implements CineScript {
     private int stagedWith = -1;
     @Nullable private Film.Cut tickCut, frameCut;
     private boolean begun;
+    /** A live film's director, and the world as it sees it. */
+    @Nullable private Director director;
+    @Nullable private LiveWorld live;
 
     public FilmScript(Film film) { this.film = film; }
+
+    /** It films what happens, and is written as it does. */
+    public boolean live() { return film.live != null; }
+
+    private Director director(SceneCtx c) {
+        if (director == null) {
+            live = new LiveWorld(c, film, r -> entity(c, r));
+            live.tick(c.t());
+            director = new Director(film, new Staging(film, live), c.seed);
+        }
+        return director;
+    }
+
+    @Override
+    public void signal(SceneCtx c, String what, String who, @Nullable Component words) {
+        if (film.live == null) return;
+        Director d = director(c);
+        boolean began = d.ended();
+        d.happened(what, who, c.t());
+        Film.Role r = film.cast.get(who);
+        if (words != null && r != null) CineHud.say(name(c, r), r.color, words, FilmReader.ticksToRead(words.getString()));
+        // what it does as it ends is given on its own tick: that may be over already
+        if (!began && d.ended()) for (Film.Cue q : film.cues) if (q.owner == null && q.at == c.t()) give(c, q);
+    }
+
+    @Override
+    public boolean playable(SceneCtx c) { return film.live != null && film.live.play; }
+
+    /** The viewer is one of those it is of. */
+    private boolean ofSelf(SceneCtx c) {
+        for (Film.Role r : film.cast.values()) if (r.kind != Film.Kind.ACTOR && entity(c, r) == c.mc().player) return true;
+        return false;
+    }
+
+    /** The shot on now, if it shows what has been. */
+    @Nullable
+    private Film.Cut again(float t) {
+        if (film.live == null || film.cuts.isEmpty()) return null;
+        Film.Cut c = film.cut(t);
+        return c.replay > 0 ? c : null;
+    }
+
+    private static double when(Film.Cut c, float t) { return c.past + Math.max(0, t - c.from) * c.speed; }
 
     /** This side's half of a film's {@code {"event": name}} cue; the server's is {@link Films#onEvent}. */
     public static void onEvent(String name, Consumer<SceneCtx> does) { EVENTS.put(name, does); }
@@ -140,6 +186,7 @@ public final class FilmScript implements CineScript {
 
     /** The film on this world; laid out again once the ground under it has loaded, or a body it is placed by has turned up. */
     private Staging staging(SceneCtx c) {
+        if (film.live != null) return director(c).staging;
         var level = c.mc().level;
         int with = level != null && level.hasChunkAt(BlockPos.containing(c.anchor)) ? 1 : 0;
         for (Film.Role r : film.cast.values()) if (r.kind != Film.Kind.ACTOR && (seen.containsKey(r.name) || entity(c, r) != null)) with++;
@@ -189,8 +236,9 @@ public final class FilmScript implements CineScript {
     @Override
     @Nullable
     public Shot shot(SceneCtx c) {
+        if (film.live != null && film.cuts.isEmpty()) return null;
         Film.Cut now = film.cut(c.t());
-        Shot s = staging(c).camera(c.t(), true);
+        Shot s = film.live != null ? flown(director(c).shot(c.t(), true)) : staging(c).camera(c.t(), true);
         boolean cut = now != tickCut && now.blend == 0;
         tickCut = now;
         return s == null ? null : s.withCut(cut);
@@ -199,9 +247,11 @@ public final class FilmScript implements CineScript {
     @Override
     @Nullable
     public Shot frameShot(SceneCtx c, float partial) {
+        if (film.live != null && film.cuts.isEmpty()) return null;
         float t = c.time(partial);
         Film.Cut now = film.cut(t);
-        Shot s = staging(c).camera(t, true);
+        Shot s = film.live != null ? flown(director(c).shot(t, true)) : staging(c).camera(t, true);
+        if (s != null) focus(staging(c), s, t);
         boolean cut = now != frameCut && now.blend == 0;
         frameCut = now;
         return s == null ? null : s.withCut(cut);
@@ -209,10 +259,27 @@ public final class FilmScript implements CineScript {
 
     @Override
     @Nullable
-    public Shot preview(SceneCtx c, float time) { return staging(c).camera(time, false); }
+    public Shot preview(SceneCtx c, float time) { return film.live == null ? staging(c).camera(time, false) : film.cuts.isEmpty() || time > c.t() + 1 ? null : flown(director(c).shot(time, false)); }
+
+    /** The director has kept it off the walls: it is not to be turned round by them again. */
+    @Nullable
+    private static Shot flown(@Nullable Shot s) { return s == null ? null : new Shot(s.eye(), s.lookAt(), s.fov(), s.roll(), false, true, true); }
+
+    /** What the lens is sharp on: whoever the shot says, or its racks since. */
+    private void focus(Staging s, Shot shot, float t) {
+        Film.Cut c = film.cut(t);
+        Vec3 way = shot.lookAt().subtract(shot.eye()).normalize();
+        double at = c.focus == null ? -1 : deep(s, c.focus, shot, way, t);
+        for (Film.Cue q : film.cues) if (q.act == Film.Act.RACK && q.at >= c.from && q.at <= t && !q.who.isEmpty())
+            at = Mth.lerp(com.groid.cine.client.Cam.ease(Mth.clamp((t - q.at) / Math.max(1, q.ticks), 0, 1)), at < 0 ? 60 : at, deep(s, q.who, shot, way, t));
+        // (the longer the lens, the less of the depth it holds)
+        com.groid.cine.client.FocusFx.at((float) Math.max(0.3, at), at < 0 ? 0 : Mth.clamp(38 / shot.fov(), 0.5F, 1.6F));
+    }
+
+    private static double deep(Staging s, String who, Shot shot, Vec3 way, float t) { return s.body(who, t).eyesAt().subtract(shot.eye()).dot(way); }
 
     @Override
-    public String shotName(SceneCtx c) { return film.cut(c.t()).name; }
+    public String shotName(SceneCtx c) { return film.cuts.isEmpty() ? null : film.cut(c.t()).name; }
 
     // ------------------------------------------------------------------ the world round it
 
@@ -221,13 +288,15 @@ public final class FilmScript implements CineScript {
 
     @Override
     public boolean hides(SceneCtx c, Entity e) {
+        Film.Cut was = again(c.t());
+        if (was != null) return com.groid.cine.client.Replay.has(e, when(was, c.t()));
         if (!film.hideMobs) return false;
         for (Film.Role r : film.cast.values()) if (r.kind != Film.Kind.ACTOR && entity(c, r) == e) return false;
         return true;
     }
 
     @Override
-    public boolean showSelf(SceneCtx c) { return film.showViewer; }
+    public boolean showSelf(SceneCtx c) { return again(c.t()) == null && (film.showViewer || ofSelf(c)); }
 
     @Override
     public boolean hushWorld(SceneCtx c) { return film.quiet; }
@@ -266,6 +335,16 @@ public final class FilmScript implements CineScript {
 
     @Override
     public void tick(SceneCtx c, int t) {
+        if (film.live != null) {
+            Director d = director(c);
+            live.tick(t);
+            if (d.tick(t)) {
+                live.cut();
+                // (as it stands now that it has begun on them)
+                Film.Cut n = d.now();
+                CinematicEngine.LOG.debug("[cine] '{}' tick {}: {}", film.id, t, n == null ? "" : n.name);
+            }
+        }
         CineFx.hold(film.black(t), film.tintColor(t), film.tint(t), film.vignette(t), !begun);
         begun = true;
         for (Film.Cue q : film.cues) {
@@ -347,6 +426,8 @@ public final class FilmScript implements CineScript {
     public void render(SceneCtx c, PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 cam, float partial) {
         Staging s = staging(c);
         float t = c.time(partial);
+        Film.Cut was = again(t);
+        if (was != null) com.groid.cine.client.Replay.draw(when(was, t), pose, buffers, cam);
         for (Film.Role r : film.cast.values()) {
             if (r.kind != Film.Kind.ACTOR || !s.shown(r.name, t)) continue;
             Entity e = actor(r);
