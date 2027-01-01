@@ -211,7 +211,8 @@ public final class CineHud {
     }
 
     private static void vignette(GuiGraphics g, int w, int h, float a) {
-        int bands = 16;
+        // each band ends where the next begins: one pixel of both is a dark line
+        int bands = 40;
         for (int i = 0; i < bands; i++) {
             float k0 = 1F - i / (float) bands;
             int alpha = (int) (a * 235 * k0 * k0);
@@ -219,8 +220,8 @@ public final class CineHud {
             int col = alpha << 24;
             int ix = (int) (w * 0.25F * i / bands);
             int iy = (int) (h * 0.25F * i / bands);
-            int bw = (int) (w * 0.25F / bands) + 1;
-            int bh = (int) (h * 0.25F / bands) + 1;
+            int bw = (int) (w * 0.25F * (i + 1) / bands) - ix;
+            int bh = (int) (h * 0.25F * (i + 1) / bands) - iy;
             g.fill(ix, iy, ix + bw, h - iy, col);
             g.fill(w - ix - bw, iy, w - ix, h - iy, col);
             g.fill(ix + bw, iy, w - ix - bw, iy + bh, col);

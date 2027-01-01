@@ -148,6 +148,12 @@ public final class SceneManager {
         return false;
     }
 
+    /** They watch a scene that holds them: they cannot act, and nothing harms them (a live scene they go on playing in does neither). */
+    public static boolean held(ServerPlayer p) {
+        for (ActiveScene s : SCENES) if (!s.stopped && !s.plays() && s.level == p.level() && s.watching(p)) return true;
+        return false;
+    }
+
     /** The scene's viewers who are online, in whatever level they are (a follower may watch from another one). */
     static List<ServerPlayer> watchers(ActiveScene s) {
         List<ServerPlayer> l = new ArrayList<>();
@@ -195,6 +201,7 @@ public final class SceneManager {
 
     private static boolean wanted(ServerPlayer p, ActiveScene s) {
         SceneSpec spec = s.spec;
+        if (s.hasPart(p)) return true;
         return switch (spec.audience) {
             case NEARBY -> {
                 double r = spec.range > 0 ? spec.range : defaultRange.getAsDouble();
@@ -272,7 +279,7 @@ public final class SceneManager {
     private static void freeze(ServerLevel level) {
         Set<UUID> hold = new HashSet<>();
         for (ActiveScene s : SCENES) {
-            if (s.level != level || s.stopped || s.skip) continue;
+            if (s.level != level || s.stopped || s.skip || s.live()) continue;
             Entity subject = s.subject();
             for (ServerPlayer p : level.players()) {
                 if (!s.viewers.contains(p.getUUID())) continue;
@@ -321,7 +328,7 @@ public final class SceneManager {
     public static void noDrops(net.minecraftforge.event.entity.item.ItemTossEvent e) {
         if (!(e.getPlayer() instanceof ServerPlayer p)) return;
         for (ActiveScene s : SCENES) {
-            if (!s.stopped && s.watching(p)) {
+            if (!s.stopped && !s.plays() && s.watching(p)) {
                 e.setCanceled(true);
                 return;
             }
@@ -437,7 +444,7 @@ public final class SceneManager {
     /** No harm to anyone watching: they cannot move or answer back. */
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onAttack(LivingAttackEvent event) {
-        if (!SCENES.isEmpty() && event.getEntity() instanceof ServerPlayer p && watching(p)) event.setCanceled(true);
+        if (!SCENES.isEmpty() && event.getEntity() instanceof ServerPlayer p && held(p)) event.setCanceled(true);
     }
 
     @SubscribeEvent

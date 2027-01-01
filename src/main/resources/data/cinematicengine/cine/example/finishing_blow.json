@@ -1,0 +1,15 @@
+{
+  "about": "The last blow of a duel or a boss fight, shown again slowly, then the one who struck it. Start it as somebody dies: /cine play cinematicengine:example/finishing_blow with <victor> <fallen>",
+  "live": { "control": "watch", "until": ["calm"], "calm": "5s", "at_least": "5s", "at_most": "7s", "linger": "1.5s", "rehearse": "duel" },
+  "cast": {
+    "victor": { "is": "given" },
+    "fallen": { "is": "given" }
+  },
+  "shots": [
+    { "name": "the blow", "when": "start", "on": "fallen", "with": "victor", "size": "full", "lens": 32, "replay": "1.4s", "speed": 0.35, "once": true,
+      "do": [ { "flash": "#FFFFFF", "strength": 0.5, "over": 8 }, { "sound": "minecraft:entity.warden.heartbeat", "volume": 1.5, "pitch": 0.6, "at": 10 }, { "sound": "minecraft:entity.warden.heartbeat", "volume": 1.5, "pitch": 0.6, "at": 40 } ] },
+    { "name": "the victor", "on": "victor", "size": "medium", "tilt": 18, "move": "push_in", "amount": 0.6, "for": "4s" },
+    { "name": "left standing", "on": "victor", "size": "wide", "angle": 150, "move": "crane_up", "for": "4s" }
+  ],
+  "cues": [ { "fade": "black", "over": "1s", "at": "end" } ]
+}

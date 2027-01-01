@@ -108,6 +108,10 @@ final class Guarded implements CineScript {
 
     @Override public boolean skippable(SceneCtx c) { return ask("skippable", c, true, () -> script.skippable(c)); }
 
+    @Override public boolean playable(SceneCtx c) { return ask("playable", c, false, () -> script.playable(c)); }
+
+    @Override public void signal(SceneCtx c, String what, String who, @Nullable net.minecraft.network.chat.Component words) { run("signal", c, () -> script.signal(c, what, who, words)); }
+
     @Override public boolean untouched(SceneCtx c) { return ask("untouched", c, false, () -> script.untouched(c)); }
 
     @Override public @Nullable String shotName(SceneCtx c) { return ask("shotName", c, null, () -> script.shotName(c)); }

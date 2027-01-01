@@ -58,7 +58,8 @@ final class ContinuityRules implements Rule {
             if (Math.abs(pa.faceSide()) > 0.3 && Math.abs(pb.faceSide()) > 0.3 && Math.signum(pa.faceSide()) != Math.signum(pb.faceSide()))
                 c.fail("cont.direction", k, t, String.format(Locale.ROOT, "%s faces screen %s in %s, then screen %s (the camera crossed its line)", pb.id(),
                         pa.faceSide() > 0 ? "right" : "left", prev.take().name(), pb.faceSide() > 0 ? "right" : "left"));
-            if (Math.abs(pa.moveX()) > 0.02 && Math.abs(pb.moveX()) > 0.02 && Math.signum(pa.moveX()) != Math.signum(pb.moveX()))
+            // (one who has turned back of themselves, or been knocked back, has crossed nothing)
+            if (pa.who().velocity().dot(pb.who().velocity()) > 0 && Math.abs(pa.moveX()) > 0.02 && Math.abs(pb.moveX()) > 0.02 && Math.signum(pa.moveX()) != Math.signum(pb.moveX()))
                 c.fail("cont.direction", k, t, pb.id() + " moves across the screen one way, then the other");
         }
         // the line: two people seen in both shots keep their order

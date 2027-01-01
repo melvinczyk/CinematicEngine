@@ -54,12 +54,14 @@ public final class CineClientEvents {
         if (event.phase == TickEvent.Phase.START) {
             GameClock.tick(System.nanoTime(), Minecraft.getInstance().isPaused());
             SceneSkip.tick();
+            Playing.tick();
             freeze();
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc.isPaused()) return;
         CullingCompat.tick();
+        Replay.tick();
         ClientScenes.tick();
         if (ClientScenes.running() && !ClientScenes.keepsMusic()) silenceMusic(mc);
         if (hushed()) hushWorld(mc);
@@ -71,7 +73,7 @@ public final class CineClientEvents {
     private static void freeze() {
         Minecraft mc = Minecraft.getInstance();
         var p = mc.player;
-        if (p == null || mc.isPaused() || !ClientScenes.running() || p.isPassenger() || CineDebug.director()) return;
+        if (p == null || mc.isPaused() || !ClientScenes.running() || p.isPassenger() || CineDebug.director() || Playing.on()) return;
         var v = p.getDeltaMovement();
         p.setDeltaMovement(0, p.getAbilities().flying ? 0 : Math.min(0, v.y), 0);
         p.setSprinting(false);
@@ -121,6 +123,10 @@ public final class CineClientEvents {
         // held through a scene, except in the director's view, where you walk the set while it plays
         if (!ClientScenes.running() || CineDebug.director()) return;
         var in = event.getInput();
+        if (Playing.on()) {
+            Playing.steer(in);
+            return;
+        }
         in.forwardImpulse = 0;
         in.leftImpulse = 0;
         in.up = in.down = in.left = in.right = false;
@@ -135,6 +141,7 @@ public final class CineClientEvents {
     @SubscribeEvent
     public static void onInteract(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft mc = Minecraft.getInstance();
+        if (Playing.on()) return;
         if (ClientScenes.running() || (mc.player != null && mc.getCameraEntity() != mc.player)) {
             event.setCanceled(true);
             event.setSwingHand(false);
@@ -206,6 +213,7 @@ public final class CineClientEvents {
 
     @SubscribeEvent
     public static void onRenderStage(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) FocusFx.draw(event.getPartialTick());
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
         SceneCtx c = ClientScenes.ctx();
         CineScript s = ClientScenes.guarded();
@@ -231,6 +239,7 @@ public final class CineClientEvents {
         if (!CineCamera.isActive()) return;
         var id = event.getOverlay().id();
         if (id.equals(VanillaGuiOverlay.TITLE_TEXT.id()) || id.equals(VanillaGuiOverlay.SUBTITLES.id())) return;
+        if (Playing.on() && (id.equals(VanillaGuiOverlay.HOTBAR.id()) || id.equals(VanillaGuiOverlay.BOSS_EVENT_PROGRESS.id()) || id.equals(VanillaGuiOverlay.CHAT_PANEL.id()))) return;
         event.setCanceled(true);
     }
 
@@ -238,7 +247,7 @@ public final class CineClientEvents {
     @SubscribeEvent
     public static void onRenderPlayer(RenderPlayerEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        if (!CineCamera.isActive() || event.getEntity() != mc.player) return;
+        if (!CineCamera.isActive() || event.getEntity() != mc.player || com.groid.cine.fx.Actor.drawing()) return;
         SceneCtx c = ClientScenes.ctx();
         CineScript s = ClientScenes.guarded();
         if (c != null && s != null && s.showSelf(c)) return;
@@ -263,6 +272,7 @@ public final class CineClientEvents {
         if (ClientScenes.running() || CineCamera.bars(event.getPartialTick()) > 0 || CineFx.fade(event.getPartialTick()) > 0
                 || CineFx.flash(event.getPartialTick()) > 0 || CineFx.tint(event.getPartialTick()) > 0.004F || CineHud.hasTitle() || CineHud.hasBark()
                 || CineHud.hasCard()) CineHud.render(event.getGuiGraphics(), w, h, event.getPartialTick());
+        Playing.hud(event.getGuiGraphics(), w, h);
         // over everything, the letterbox included
         if (CineDebug.on()) CineDebug.hud(event.getGuiGraphics(), w, h);
     }

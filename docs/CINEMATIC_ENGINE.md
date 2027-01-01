@@ -83,6 +83,43 @@ A fight whose cutscenes follow a synced state (Papon's) starts its own on each c
 negative id, `ClientScenes.stop(id)` when the state is over. Its script answers `skippable` false (there is no server scene to vote on),
 `keepsMusic` true if the song on stage plays on through it, and `untouched` true if its free, exact shots are to stand exactly where it says.
 
+## Live scenes (1.11.0)
+
+A film with a `live` block films what really happens (docs/SCENE_FILES.md, **A live scene**; how to write a good one: docs/SHOT_COOKBOOK.md). Under it:
+
+- **The server** (`film/LiveTicker`) watches the cast, a tick at a time: hurt, strikes, deaths, leaps, who is near. It decides when it is over, gives the `cues`' commands and
+  events, and tells the viewers what happened (`CineNet.Signal`).
+- **Each viewer's director** (`film/Director`) picks the shots. It has no script: it **writes the film as it goes**, putting taken copies of the pool's shots
+  into `Film.cuts`, which the camera, the washes and the critic then read as they read any film. The dice are seeded by the scene.
+- **The simulator** (`film/Rehearsal`) has the same director film fights it makes up, or one recorded in the game (`film/Recording`).
+
+From a mod:
+
+```java
+SceneSpec s = Films.cast(Films.spec(level, "mymod:last_stand", boss.position(), boss.getYRot(), boss), "mymod:last_stand", List.of(player));
+ActiveScene live = s.onEnd(boss::release).start();
+Films.signal(level, "phase", boss);      // told to every live scene with the boss in it
+```
+
+The last blow shown again, as somebody dies (the replay is of the seconds before the scene began, so start it at once):
+
+```java
+@SubscribeEvent
+public static void onDeath(LivingDeathEvent e) {
+    if (e.getEntity() instanceof MyBoss boss && e.getSource().getEntity() instanceof ServerPlayer p) Films.play("mymod:finishing_blow", p, boss);
+}
+```
+
+Good to know:
+
+- **A replay** draws the cast where they were (`client/Replay`: place, facing, limbs, swing, hurt and death, 130 ticks back, kept for bodies within sight of the viewer). Models that
+  run an animation of their own by the clock (GeckoLib) are put where they were, but go on moving as now; arrows, particles and blocks are not replayed.
+- **`control: play`** (`client/Playing`): movement is turned to the picture, the body faces what it fights, clicks reach from the player and not from the lens. Mobs are not frozen
+  and nobody is made safe: it is a fight.
+- **`control: watch`** holds everybody in the audience, as any scene does. For a scene about two players among many, `"audience": "listed"`: its cast always watch.
+- **Focus** (`client/FocusFx`) is a pass over the finished world: it is off under a shader pack.
+- A live film may not be checked by `/cine check` (there is no script to lay on the blocks): `/cine record`, then `cine.py check --take`.
+
 ## Who watches: audiences and ferrying
 
 `SceneSpec.audience(NEARBY | LEVEL | SERVER | LISTED)`, `.range(blocks)`, `.players(list)`. A scene with `.ferry(true)` (on by default for

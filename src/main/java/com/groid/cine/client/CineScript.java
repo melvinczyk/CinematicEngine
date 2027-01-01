@@ -82,6 +82,14 @@ public interface CineScript {
         return true;
     }
 
+    /** The player goes on playing under it (a live scene): they move, fight and can be hurt, as long as it answers true. Otherwise they are held. */
+    default boolean playable(SceneCtx c) {
+        return false;
+    }
+
+    /** Something has happened in a live scene ({@link com.groid.cine.net.CineNet.Signal}), to whoever has a part, or to nobody in particular (""). */
+    default void signal(SceneCtx c, String what, String who, @Nullable net.minecraft.network.chat.Component words) {}
+
     /** A free, exact shot goes just where the script says, even against a wall (the author has placed it and seen it): the camera is not drawn off blocks. */
     default boolean untouched(SceneCtx c) {
         return false;

@@ -60,6 +60,11 @@ public final class CineCamera {
         return Mth.lerp(partial, rollO, roll);
     }
 
+    /** The way it looks, Minecraft degrees. */
+    static float heading() {
+        return camera == null ? 0 : camera.getYRot();
+    }
+
     static void tick() {
         Minecraft mc = Minecraft.getInstance();
         barsO = bars;
@@ -88,7 +93,8 @@ public final class CineCamera {
         } else if (active) {
             stop(mc);
         }
-        bars = Mth.clamp(bars + (active ? 0.12F : -0.15F), 0, 1);
+        // (who plays on needs the whole screen, and what is at the foot of it)
+        bars = Mth.clamp(bars + (active && !Playing.on() ? 0.12F : -0.15F), 0, 1);
     }
 
     private static void start(Minecraft mc, Shot shot) {

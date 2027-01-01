@@ -48,6 +48,7 @@ public final class SceneSpec {
     final Set<UUID> listed = new HashSet<>();
     @Nullable com.groid.cine.film.Film film;
     int subject = -1;
+    final java.util.Map<String, net.minecraft.world.entity.Entity> cast = new java.util.LinkedHashMap<>();
 
     private SceneSpec(ServerLevel level, String key, Vec3 anchor, float yaw, int duration) {
         this.level = level;
@@ -70,6 +71,14 @@ public final class SceneSpec {
     /** Who the scene is about, if they are there as it starts (else {@link ActiveScene#setSubject} once they are). */
     public SceneSpec subject(@Nullable net.minecraft.world.entity.Entity e) {
         subject = e == null ? -1 : e.getId();
+        return this;
+    }
+
+    /**
+     * Who has a part of the film's cast ({@code "is": "player"} or {@code "given"}). A player with a part always watches, whoever else does.
+     */
+    public SceneSpec cast(String part, net.minecraft.world.entity.Entity e) {
+        cast.put(part, e);
         return this;
     }
 

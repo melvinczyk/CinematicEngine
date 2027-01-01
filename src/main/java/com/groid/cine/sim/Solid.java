@@ -125,6 +125,16 @@ public final class Solid {
         return null;
     }
 
+    /** How much of the way from {@code a} to {@code b} is clear of boxes (glass stops it too): 1 all of it. */
+    public double reach(Vec3 a, Vec3 b) {
+        double least = 1;
+        for (Box x : near(a, b)) {
+            double k = slab(a, b, x.x0, x.y0, x.z0, x.x1, x.y1, x.z1);
+            if (k >= 0 && k < least) least = k;
+        }
+        return least;
+    }
+
     /** Entry fraction of the segment a..b into the box, or -1 if it misses. */
     static double slab(Vec3 a, Vec3 b, double x0, double y0, double z0, double x1, double y1, double z1) {
         double t0 = 0, t1 = 1;

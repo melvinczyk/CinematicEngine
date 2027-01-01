@@ -88,17 +88,81 @@ public final class Films {
 
     /** The server's cues of a film (its commands and events), then {@code next}'s. */
     public static ActiveScene.Ticker ticker(Film film, @Nullable ActiveScene.Ticker next) {
+        if (film.live != null) return new LiveTicker(film, next);
         int[] done = {-1};
         return (s, t) -> {
             // (the first tick a level gives a scene may be its 0 or its 1)
             for (Film.Cue q : film.cues) {
                 if (q.at <= done[0] || q.at > t) continue;
-                if (q.act == Film.Act.COMMAND) command(s, q.id);
-                else if (q.act == Film.Act.EVENT && EVENTS.containsKey(q.id)) EVENTS.get(q.id).tick(s, t);
+                give(s, t, q);
             }
             done[0] = Math.max(done[0], t);
             if (next != null) next.tick(s, t);
         };
+    }
+
+    /** The server's half of something that happens, if it has one. */
+    static void give(ActiveScene s, int t, Film.Cue q) {
+        if (q.act == Film.Act.COMMAND) command(s, q.id);
+        else if (q.act == Film.Act.EVENT && EVENTS.containsKey(q.id)) EVENTS.get(q.id).tick(s, t);
+    }
+
+    /** {@link ActiveScene#signal}. */
+    public static void signal(ActiveScene s, LiveTicker l, String what, @Nullable Entity who) {
+        String part = who == null ? null : l.part(s, who);
+        l.happened(s, s.tick(), what, part == null ? "" : part, null);
+    }
+
+    /** Tells every live scene now playing in this level (see {@link ActiveScene#signal}); gives how many there were. */
+    public static int signal(ServerLevel level, String what, @Nullable Entity who) {
+        int n = 0;
+        for (ActiveScene s : com.groid.cine.scene.SceneManager.active()) if (s.level == level && s.live()) {
+            s.signal(what, who);
+            n++;
+        }
+        return n;
+    }
+
+    /**
+     * A film of these people, in its parts' order ({@code "is": "player"}, {@code "given"}), where they stand: its front is across the first two, so that
+     * each has a side; of one alone, the way they face.
+     *
+     * <pre>
+     * Films.play("cinematicengine:example/faceoff", one, other);
+     * Films.play("cinematicengine:example/finishing_blow", killer, victim);              // from a LivingDeathEvent, a tick after it
+     * </pre>
+     */
+    public static ActiveScene play(String id, Entity... people) { return with(id, List.of(people)).start(); }
+
+    /** The same, ready to start: its audience and the rest can still be changed. */
+    public static SceneSpec with(String id, List<? extends Entity> people) {
+        Vec3 at = LiveTicker.middle(people);
+        float yaw = people.get(0).getYRot();
+        if (people.size() > 1) {
+            Vec3 d = people.get(1).position().subtract(people.get(0).position());
+            // (the first is on the scene's left, as the examples have it)
+            if (d.horizontalDistanceSqr() > 0.01) yaw = (float) Math.toDegrees(Math.atan2(-d.x, d.z)) - 90;
+        }
+        return cast(spec((ServerLevel) people.get(0).level(), id, at, yaw, null), id, people);
+    }
+
+    /** Gives the film's parts to these people, in order. */
+    public static SceneSpec cast(SceneSpec s, String id, List<? extends Entity> people) {
+        Film f = get(id);
+        if (f == null) return s;
+        int n = 0;
+        for (String part : f.parts(true)) if (n < people.size()) s.cast(part, people.get(n++));
+        if (n < f.parts(false).size()) CinematicEngine.LOG.warn("[cine] film '{}' has parts for {} and was given {}", id, f.parts(false), people.size());
+        return s;
+    }
+
+    /** What the cast type is said in the scene, if it says so; the chat has it too. */
+    @SubscribeEvent
+    public static void onChat(net.minecraftforge.event.ServerChatEvent e) {
+        var words = e.getMessage();
+        e.getPlayer().server.execute(() -> {
+            for (ActiveScene s : com.groid.cine.scene.SceneManager.active()) if (s.ticker() instanceof LiveTicker l && l.said(s, e.getPlayer(), words)) return;
+        });
     }
 
     /** As a datapack function would run it: at the anchor, facing the scene's front, {@code @s} its subject. */

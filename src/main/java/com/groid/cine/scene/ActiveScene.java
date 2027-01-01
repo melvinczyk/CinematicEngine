@@ -27,6 +27,8 @@ public final class ActiveScene {
     public final long seed;
     private int duration;
     private int subject = -1;
+    /** Who has which part of the film's cast. */
+    private final java.util.Map<String, Entity> cast;
     final Set<UUID> viewers = new HashSet<>();
     /** Viewers moved here from elsewhere for the scene ({@link Ferry}); they are put back when it ends or they leave it. */
     final Set<UUID> ferried = new HashSet<>();
@@ -57,6 +59,7 @@ public final class ActiveScene {
         this.duration = spec.duration;
         this.ticker = spec.film == null ? spec.ticker : com.groid.cine.film.Films.ticker(spec.film, spec.ticker);
         this.subject = spec.subject;
+        this.cast = new java.util.LinkedHashMap<>(spec.cast);
         this.onEnd = spec.onEnd;
     }
 
@@ -93,6 +96,55 @@ public final class ActiveScene {
         for (ServerPlayer p : SceneManager.watchers(this)) CineNet.send(p, new CineNet.Subject(id, subject));
     }
 
+    /** Whoever has a part ({@link SceneSpec#cast}), or null while they are not in the scene's level. A player who died and came back has it still. */
+    @Nullable
+    public Entity cast(String part) {
+        Entity e = cast.get(part);
+        if (e instanceof ServerPlayer p && p.isRemoved()) {
+            ServerPlayer again = level.getServer().getPlayerList().getPlayer(p.getUUID());
+            if (again != null) cast.put(part, e = again);
+        }
+        return e == null || e.level() != level || e.isRemoved() ? null : e;
+    }
+
+    boolean hasPart(ServerPlayer p) {
+        for (Entity e : cast.values()) if (e.getUUID().equals(p.getUUID())) return true;
+        return false;
+    }
+
+    /** It films what really happens ({@code "live"}): the world goes on under it. */
+    public boolean live() {
+        return spec.film != null && spec.film.live();
+    }
+
+    /** Live, and its players go on playing: nobody is held, or safe. */
+    public boolean plays() {
+        return spec.film != null && spec.film.plays();
+    }
+
+    @Nullable
+    public Ticker ticker() {
+        return ticker;
+    }
+
+    /** Its viewers have skipped it: what is left of it is being run through at once. */
+    public boolean skipping() {
+        return skip;
+    }
+
+    /** Sends something to everyone watching. */
+    public void tell(Object msg) {
+        for (ServerPlayer p : SceneManager.watchers(this)) CineNet.send(p, msg);
+    }
+
+    /**
+     * Tells a live scene of something only a mod knows: a boss's new phase, a gate that opens. {@code what} is one of the film's {@code "signals"};
+     * {@code who} it happened to, if they are in its cast. Nothing, in any other scene.
+     */
+    public void signal(String what, @Nullable Entity who) {
+        if (ticker instanceof com.groid.cine.film.LiveTicker l && !stopped) com.groid.cine.film.Films.signal(this, l, what, who);
+    }
+
     /** Ends the scene at the next tick (an abort, or the boss gone). */
     public void stop() {
         stopped = true;
@@ -120,6 +172,10 @@ public final class ActiveScene {
     void show(ServerPlayer p) {
         if (spec.film != null) CineNet.send(p, new CineNet.FilmData(key, spec.film.json().toString()));
         CineNet.send(p, startMessage());
+        if (cast.isEmpty()) return;
+        java.util.Map<String, Integer> ids = new java.util.LinkedHashMap<>();
+        cast.forEach((part, e) -> ids.put(part, e.getId()));
+        CineNet.send(p, new CineNet.Cast(id, ids));
     }
 
     private CineNet.Start startMessage() {

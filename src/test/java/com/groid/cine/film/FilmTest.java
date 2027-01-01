@@ -184,6 +184,11 @@ class FilmTest {
         for (Path p : files) {
             Film f = Film.read(CineTool.id(p), Files.readString(p));
             assertEquals(List.of(), f.problems(), f.id);
+            if (f.live()) {
+                FilmCheck.Runs all = FilmCheck.rehearse(f, 12, null, null, null);
+                assertTrue(all.passes(), () -> f.id + ": " + all.lines());
+                continue;
+            }
             FilmCheck.Result r = FilmCheck.bare(f);
             assertTrue(r.passes() && r.lines().stream().noneMatch(s -> s.startsWith("WARN")), () -> f.id + ": " + r.lines());
         }
@@ -192,7 +197,7 @@ class FilmTest {
     /** What the reader reads, the reference tells of: a field added to the one is added to the other. */
     @Test
     void everyFieldIsInTheReference() throws Exception {
-        theExamplesPass();
+        try (var l = Files.list(Path.of("src/main/resources/data/cinematicengine/cine/example"))) { for (Path p : l.toList()) Film.read(CineTool.id(p), Files.readString(p)); }
         String doc = Files.readString(Path.of("docs/SCENE_FILES.md"));
         StringBuilder every = new StringBuilder("{'on':'a','for':200,'path':[{'at':0,'eye':[1,1,1],'look':'a'}],'do':[");
         for (String act : FilmReader.ACTS.keySet()) every.append("{'").append(act).append("':'a'},");
@@ -201,7 +206,7 @@ class FilmTest {
         List<String> missing = new ArrayList<>();
         for (String k : Node.KNOWN) if (k.length() > 1 && !doc.contains("`" + k + "`") && !doc.contains("\"" + k + "\"")) missing.add(k);
         assertEquals(List.of(), missing);
-        for (var words : List.of(FilmReader.MOVES, List.copyOf(FilmReader.SIZES.keySet()), List.copyOf(FilmReader.ANGLES.keySet()), List.copyOf(FilmReader.ACTS.keySet()), Place.PARTS))
+        for (var words : List.of(FilmReader.MOVES, List.copyOf(FilmReader.SIZES.keySet()), List.copyOf(FilmReader.ANGLES.keySet()), List.copyOf(FilmReader.ACTS.keySet()), List.copyOf(FilmReader.STYLES.keySet()), List.copyOf(FilmReader.MOMENTS.keySet()), FilmReader.REHEARSALS, Place.PARTS))
             for (String w : words) assertTrue(doc.contains("`" + w + "`"), w + " is not in docs/SCENE_FILES.md");
         for (Map.Entry<String, String> e : FilmCheck.FIXES.entrySet()) assertFalse(e.getValue().isBlank());
     }

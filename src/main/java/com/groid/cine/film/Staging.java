@@ -45,7 +45,10 @@ final class Staging {
     private final Vec3 front, right;
     private final Map<String, Track> tracks = new HashMap<>();
     /** Which way a real body faced as a shot began: the camera keeps the side it chose if they turn. */
-    private final Map<String, Float> faced = new HashMap<>();
+    private final Map<Film.Cut, Map<String, Float>> faced = new java.util.IdentityHashMap<>();
+    /** The shot being worked out (null: whichever is on at the time), and whether it is the camera that asks where a body is. */
+    @Nullable private Film.Cut filming;
+    private boolean aiming;
     private final Map<Film.Cut, CamPath> paths = new HashMap<>();
 
     Staging(Film film, Stage stage) {
@@ -165,7 +168,7 @@ final class Staging {
         Track k = tracks.get(name);
         if (k != null) return new Stage.Body(at(k, t), yaw(k, t), k.height, k.eyes, k.width, k.head);
         Film.Role r = film.cast.get(name);
-        Stage.Body b = stage.real(r, t);
+        Stage.Body b = real(r, t);
         if (b != null) return b;
         float ahead = stage.yaw() + (float) r.face;
         if (!placing.add(name)) return sized(r, stage.anchor(), ahead);
@@ -176,6 +179,60 @@ final class Staging {
             placing.remove(name);
         }
     }
+
+    /** A real body now, as the camera follows it, or as it was if the shot shows what has been. */
+    @Nullable
+    private Stage.Body real(Film.Role r, float t) {
+        if (film.live == null) return stage.real(r, t);
+        Film.Cut c = filming != null ? filming : film.cuts.isEmpty() ? null : film.cut(t);
+        if (c != null && c.replay > 0) {
+            Stage.Body b = stage.past(r, c.past + Math.max(0, t - c.from) * c.speed);
+            if (b != null) return b;
+        }
+        return aiming ? stage.steady(r, t) : stage.real(r, t);
+    }
+
+    /** The camera of a shot that may not be in the film (the director tries one before taking it). */
+    @Nullable
+    Shot tried(Film.Cut c, float t) {
+        Film.Cut was = filming;
+        filming = c;
+        try {
+            return camera(c, t);
+        } finally {
+            filming = was;
+        }
+    }
+
+    /** Somebody as they are in a shot being tried. */
+    Stage.Body bodyIn(Film.Cut c, String name, float t) {
+        Film.Cut was = filming;
+        filming = c;
+        try {
+            return body(name, t);
+        } finally {
+            filming = was;
+        }
+    }
+
+    /** The same, as the camera follows them. */
+    Stage.Body steadyIn(Film.Cut c, String name, float t) {
+        boolean was = aiming;
+        aiming = true;
+        try {
+            return bodyIn(c, name, t);
+        } finally {
+            aiming = was;
+        }
+    }
+
+    /** A shot that was tried and not taken. */
+    void forget(Film.Cut c) {
+        faced.remove(c);
+        paths.remove(c);
+    }
+
+    boolean here(String name) { return film.live == null || stage.here(film.cast.get(name)); }
 
     /** Who is being placed now: two who are placed by each other would go round for ever. */
     private final java.util.Set<String> placing = new java.util.HashSet<>();
@@ -305,17 +362,44 @@ final class Staging {
             }
             // the subject stays as big as they are while the lens opens: the world behind them falls away
             case "dolly_zoom" -> l = Mth.clamp(l + 38 * n, 5, 110);
+            case "crane_up" -> {
+                t -= 26 * n;
+                h *= Math.pow(1.5, n);
+            }
+            case "crane_down" -> {
+                t += 20 * n;
+                h *= Math.pow(0.7, n);
+            }
+            case "spiral_in" -> {
+                g += 60 * n;
+                h *= Math.pow(0.68, n);
+            }
+            case "spiral_out" -> {
+                g += 60 * n;
+                h *= Math.pow(1.45, n);
+            }
             default -> { }
         }
         return new View(h, g, Mth.clamp(t, -85, 85), a.x, a.y, l, a.roll, u);
     }
 
+    /** Where the move starts from, when it is the end of it that is framed: the subject comes into the picture from its side. */
+    private static View before(Film.Cut c, View a) {
+        double u = "reveal_left".equals(c.move) ? 1.15 : "reveal_right".equals(c.move) ? -1.15 : 0;
+        return u == 0 ? a : new View(a.height, a.angle, a.tilt, a.x, a.y, a.lens, a.roll, u * Math.min(1.6, c.amount));
+    }
+
+    private static View at(Film.Cut c, View a, double frame, float k) { return before(c, a).to(last(c, a, frame), k); }
+
+    /** Ticks a whip pan takes to arrive. */
+    static final float WHIP = 7;
+
     private static float shape(Ease e, float k) { return e == Ease.INOUT ? Cam.ease(k) : e.shape(k); }
 
     /** The way they faced as the shot began. */
-    private float facing(Film.Cut c, String who, Stage.Body now) {
-        if (tracks.containsKey(who)) return yaw(tracks.get(who), c.from);
-        return faced.computeIfAbsent(c.from + "|" + who, k -> now.yaw());
+    private float facing(Film.Cut c, String who, Stage.Body now, float t) {
+        if (tracks.containsKey(who)) return yaw(tracks.get(who), c.follow ? t : c.from);
+        return c.follow ? now.yaw() : faced.computeIfAbsent(c, k -> new HashMap<>()).computeIfAbsent(who, k -> now.yaw());
     }
 
     /** The camera at a time, with the shot before still in it while it blends; null when what it films is not there. {@code shaken}: jolts included. */
@@ -339,7 +423,18 @@ final class Staging {
 
     @Nullable
     private Shot camera(Film.Cut c, float t) {
-        float k = shape(c.ease, Mth.clamp((t - c.from) / Math.max(1F, c.ticks()), 0, 1));
+        boolean was = aiming;
+        aiming = true;
+        try {
+            return filmed(c, t);
+        } finally {
+            aiming = was;
+        }
+    }
+
+    @Nullable
+    private Shot filmed(Film.Cut c, float t) {
+        float k = shape(c.ease, c.through(t));
         Shot s;
         double wide = 2;
         if (!c.path.isEmpty()) {
@@ -354,6 +449,11 @@ final class Staging {
             wide = on.frame() / fill(size(c));
         }
         if (s == null) return null;
+        if (c.move != null && c.move.startsWith("whip") && t - c.from < WHIP) {
+            // it lands on them out of a blur: fast, and slowing into the frame
+            float left = 1 - Ease.OUT.shape(Mth.clamp((t - c.from) / WHIP, 0, 1));
+            s = new Shot(s.eye(), s.eye().add(s.lookAt().subtract(s.eye()).yRot((float) Math.toRadians((c.move.equals("whip_left") ? -65 : 65) * Math.min(1.5, c.amount) * left))), s.fov(), s.roll(), false);
+        }
         // never dead still, the way no operator is: a breath on a close-up, a little more on a wide
         if (c.drift > 0) s = Cam.drift(s, (float) (c.drift * Mth.clamp(wide * 0.012, 0.012, 0.1)), t);
         if (c.handheld > 0) s = Cam.handheld(s, (float) c.handheld, t);
@@ -404,7 +504,8 @@ final class Staging {
     }
 
     private Shot composed(Film.Cut c, Stage.Body on, float t, float k) {
-        float faces = facing(c, c.on, on);
+        if (c.group()) return group(c, on, t, k);
+        float faces = facing(c, c.on, on, t);
         Stage.Body with = c.with == null ? null : body(c.with, t);
         double angle = 30;
         if (with != null) {
@@ -413,15 +514,26 @@ final class Staging {
             Vec3 side = new Vec3(-d.z, 0, d.x);
             if (side.dot(front) < 0) side = side.scale(-1);
             if (side.lengthSqr() > 1e-6) angle = Mth.wrapDegrees(Math.toDegrees(Math.atan2(-side.x, side.z)) - faces);
+            // real ones go round each other: the camera is not to go round with them
+            if (film.live != null) {
+                float now = (float) angle;
+                angle = faced.computeIfAbsent(c, x -> new HashMap<>()).computeIfAbsent("|with", x -> now);
+            }
         }
         double frame = on.frame();
-        View a = first(c, frame, angle), v = a.to(last(c, a, frame), k);
+        View a = first(c, frame, angle), v = at(c, a, frame, k);
         // the whole of them, or their eyes, as there is room for
         double fill = frame / v.height, near = c.thingOn(film) ? 0 : Mth.clamp((fill - 0.75) / 0.35, 0, 1);
         Vec3 at = on.part("middle").lerp(on.eyesAt(), near);
         double x = v.x != null ? v.x : with != null || c.thingOn(film) ? 0 : -0.33 * Mth.clamp(Math.sin(Math.toRadians(v.angle)) * 2, -1, 1);
-        double y = v.y != null ? v.y : with != null ? 0.15 * near : Mth.lerp(near, -0.04, fill > 3.5 ? 0.12 : 0.24);
-        Frame f = Frame.on(at, faces).height(v.height).angle((float) v.angle).tilt((float) v.tilt).place((float) x, (float) y).fov((float) v.lens).roll((float) v.roll);
+        double y = v.y != null ? v.y : with != null ? 0.15 * near : Mth.lerp(near, -0.04, fill > 3.5 ? film.live != null ? 0.2 : 0.12 : 0.24);
+        double opened = v.lens;
+        if (film.live != null) {
+            // a big one fills more room than their face says: no nearer than the outside of them, and the lens closed by as much
+            double least = on.width() * 0.75 + 0.55, half = v.height / 2, lens = Math.toDegrees(2 * Math.atan(half / least));
+            opened = Math.min(opened, Math.max(5, lens));
+        }
+        Frame f = Frame.on(at, faces).height(v.height).angle((float) v.angle).tilt((float) v.tilt).place((float) x, (float) y).fov((float) opened).roll((float) v.roll);
         if (with != null) f.with(with.part("middle").lerp(with.eyesAt(), near));
         Shot s = f.shot();
         if (v.truck != 0) {
@@ -430,27 +542,104 @@ final class Staging {
         }
         // not under the floor they stand on, however low it is asked to go
         double floor = Math.min(on.feet().y, with == null ? on.feet().y : with.feet().y) + 0.25;
-        if (!c.free && s.eye().y < floor) s = new Shot(new Vec3(s.eye().x, floor, s.eye().z), s.lookAt(), s.fov(), s.roll(), false);
+        if (!c.free && s.eye().y < floor) {
+            Vec3 up = new Vec3(s.eye().x, floor, s.eye().z);
+            // (raised, it looks at them anew: a live shot has nobody to see that they have slid down the frame)
+            s = film.live != null && with == null ? aimed(up, at, s.fov(), x, y, s.roll()) : new Shot(up, s.lookAt(), s.fov(), s.roll(), false);
+        }
         return s;
+    }
+
+    /** Everybody the shot is of who is there, its subject first. */
+    private List<Stage.Body> together(Film.Cut c, Stage.Body on, float t) {
+        List<Stage.Body> all = new ArrayList<>(List.of(on));
+        java.util.Set<String> names = new java.util.LinkedHashSet<>(c.also);
+        if (c.with != null) names.add(c.with);
+        names.remove(c.on);
+        for (String n : names) if (here(n)) all.add(body(n, t));
+        return all;
+    }
+
+    /**
+     * Three and more in one frame, from the side they face (or across them, if they face each other), just so far off that the outermost has room. Its
+     * size says how much of each is meant: {@code full} and wider, head to foot; {@code medium}, from the waist; {@code close}, the heads.
+     */
+    private Shot group(Film.Cut c, Stage.Body on, float t, float k) {
+        List<Stage.Body> all = together(c, on, t);
+        Vec3 mid = Vec3.ZERO, way = Vec3.ZERO;
+        for (Stage.Body b : all) {
+            mid = mid.add(b.feet());
+            way = way.add(Vec3.directionFromRotation(0, b.yaw()));
+        }
+        mid = mid.scale(1.0 / all.size());
+        Vec3 far = Vec3.ZERO;
+        for (Stage.Body b : all) if (b.feet().subtract(mid).multiply(1, 0, 1).lengthSqr() > far.lengthSqr()) far = b.feet().subtract(mid).multiply(1, 0, 1);
+        if (way.length() < all.size() * 0.55 && far.lengthSqr() > 0.01) {
+            way = new Vec3(-far.z, 0, far.x);
+            if (way.dot(front) < 0) way = way.scale(-1);
+        }
+        float yaw = (float) Math.toDegrees(Math.atan2(-way.x, way.z));
+        float faces = c.follow ? yaw : faced.computeIfAbsent(c, x -> new HashMap<>()).computeIfAbsent("*", x -> yaw);
+        double frame = on.frame();
+        View a = first(c, frame, 16), v = at(c, a, frame, k);
+        double fill = frame / a.height, low = Mth.clamp((fill - 0.7) / 1.3, 0, 1) * 0.85;
+        double ry = Math.toRadians(faces + v.angle), rp = Math.toRadians(-v.tilt);
+        Vec3 back = new Vec3(-Math.sin(ry) * Math.cos(rp), Math.sin(rp), Math.cos(ry) * Math.cos(rp));
+        Vec3 r = new Vec3(back.z, 0, -back.x).normalize(), u = back.cross(r);
+        double tv = Math.tan(Math.toRadians(v.lens) / 2), th = tv * 16 / 9;
+        // the middle of what is to be seen, then back until the last corner of it is in
+        List<Vec3> seen = new ArrayList<>();
+        for (Stage.Body b : all) for (int i = -1; i <= 1; i += 2) for (double h : new double[]{b.height() * low, b.height() * 1.06}) seen.add(b.feet().add(r.scale(i * b.width() * 0.6)).add(0, h, 0));
+        double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        for (Vec3 p : seen) {
+            Vec3 d = p.subtract(mid);
+            x0 = Math.min(x0, d.dot(r));
+            x1 = Math.max(x1, d.dot(r));
+            y0 = Math.min(y0, d.dot(u));
+            y1 = Math.max(y1, d.dot(u));
+        }
+        Vec3 at = mid.add(r.scale((x0 + x1) / 2)).add(u.scale((y0 + y1) / 2));
+        double dist = 0;
+        // (the letterbox takes a ninth of the height at each side)
+        for (Vec3 p : seen) {
+            Vec3 d = p.subtract(at);
+            dist = Math.max(dist, d.dot(back) + Math.max(Math.abs(d.dot(r)) / (0.84 * th), Math.abs(d.dot(u)) / (0.7 * tv)));
+        }
+        if (fill < 0.45) dist = Math.max(dist, a.height / 2 / tv);
+        // its move, and its zoom, are in what the height became
+        dist *= "zoom_in".equals(c.move) || "zoom_out".equals(c.move) ? 1 : v.height / a.height;
+        if ("dolly_zoom".equals(c.move)) dist *= Math.tan(Math.toRadians(a.lens) / 2) / tv;
+        Vec3 side = r.scale(v.truck * dist * tv * 2);
+        Vec3 eye = at.add(back.scale(dist)).add(side);
+        double floor = 1e9;
+        for (Stage.Body b : all) floor = Math.min(floor, b.feet().y);
+        if (!c.free && eye.y < floor + 0.25) eye = new Vec3(eye.x, floor + 0.25, eye.z);
+        return aimed(eye, at.add(side), v.lens, v.x != null ? v.x : 0, v.y != null ? v.y : 0, v.roll);
     }
 
     private Shot over(Film.Cut c, Stage.Body over, Stage.Body on, float k) {
         Vec3 d = on.eyesAt().subtract(over.eyesAt()).multiply(1, 0, 1);
         Vec3 f = d.lengthSqr() < 1e-6 ? Vec3.directionFromRotation(0, over.yaw()) : d.normalize(), r = new Vec3(-f.z, 0, f.x);
         int side = c.shoulder != 0 ? c.shoulder : r.dot(front) >= -1e-6 ? 1 : -1;
-        View a = first(c, on.frame(), 0), v = a.to(last(c, a, on.frame()), k);
+        View a = first(c, on.frame(), 0), v = at(c, a, on.frame(), k);
         double x = v.x != null ? v.x : side * 0.3, y = v.y != null ? v.y : 0.2;
         // behind them, and out to the side just so far that they fill a third of the frame at its edge and no more, whatever the lens
         double back = over.height() * 0.62 + over.width() * 0.5, gap = Math.max(0.5, Math.sqrt(d.lengthSqr()));
         double lens = c.first.lens != null ? v.lens : Mth.clamp(Math.toDegrees(2 * Math.atan(v.height / 2 / (gap + back))), 14, 75);
         double edge = Math.max(0.2, side * x + 0.35) * Math.tan(Math.toRadians(lens) / 2) * 16 / 9 * back;
         double out = (over.width() * 0.6 + edge) * (gap + back) / gap;
+        // near each other the way round the shoulder is a good part of the way: the lens is for all of it
+        if (film.live != null && c.first.lens == null) for (int i = 0; i < 3; i++) {
+            lens = Mth.clamp(Math.toDegrees(2 * Math.atan(v.height / 2 / Math.hypot(gap + back, out))), 12, 75);
+            edge = Math.max(0.2, side * x + 0.35) * Math.tan(Math.toRadians(lens) / 2) * 16 / 9 * back;
+            out = (over.width() * 0.6 + edge) * (gap + back) / gap;
+        }
         Vec3 eye = over.eyesAt().subtract(f.scale(back)).add(r.scale(side * out)).add(0, over.height() * 0.04, 0);
         return aimed(eye, on.eyesAt(), lens, x, y, v.roll);
     }
 
     /** From {@code eye} with {@code at} sitting at {@code x, y} on the screen. */
-    private static Shot aimed(Vec3 eye, Vec3 at, double lens, double x, double y, double roll) {
+    static Shot aimed(Vec3 eye, Vec3 at, double lens, double x, double y, double roll) {
         Vec3 f = at.subtract(eye);
         double dist = Math.max(1e-3, f.length()), tv = Math.tan(Math.toRadians(lens) / 2);
         Vec3 r = new Vec3(-f.z, 0, f.x);
@@ -464,6 +653,7 @@ final class Staging {
         Map<String, Boolean> l = new LinkedHashMap<>();
         if (c.on != null) l.put(c.on, true);
         if (c.with != null) l.put(c.with, true);
+        for (String s : c.also) l.put(s, true);
         return new ArrayList<>(l.keySet());
     }
 }

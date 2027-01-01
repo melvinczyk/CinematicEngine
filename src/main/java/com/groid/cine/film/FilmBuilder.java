@@ -64,6 +64,26 @@ public final class FilmBuilder {
     /** Whoever is watching. */
     public FilmBuilder viewer(String name) { return cast(name, r -> r.put("is", "viewer")); }
 
+    /** A real player, named as it starts ({@link Films#play(String, net.minecraft.world.entity.Entity...)}). */
+    public FilmBuilder player(String name) { return cast(name, r -> r.put("is", "player")); }
+
+    /** Anybody real, named as it starts. */
+    public FilmBuilder given(String name) { return cast(name, r -> r.put("is", "given")); }
+
+    /**
+     * It films what happens, as it happens: {@code live("play", "death:boss")} goes on until the boss dies, the players playing; {@code "watch"} holds
+     * them. Its shots are then a pool: {@link Shot#when} says what each is for.
+     */
+    public FilmBuilder live(String control, String... until) {
+        JsonObject o = new JsonObject();
+        o.addProperty("control", control);
+        JsonArray l = new JsonArray();
+        for (String s : until) l.add(s);
+        if (until.length > 0) o.add("until", l);
+        json.add("live", o);
+        return this;
+    }
+
     /** An actor this scene alone has. */
     public FilmBuilder actor(String name, String entity, Consumer<Role> who) { return cast(name, who.andThen(r -> r.put("entity", entity))); }
 
@@ -112,6 +132,15 @@ public final class FilmBuilder {
             json.add(field, value(v));
             return this;
         }
+
+        /** In a live scene: what it is a shot of when ({@code "hurt:boss"}, {@code "death"}, a signal of your own). */
+        public Shot when(String... moments) {
+            JsonArray l = new JsonArray();
+            for (String s : moments) l.add(s);
+            return put("when", l);
+        }
+
+        public Shot style(String s) { return put("style", s); }
 
         public Shot size(Object s) { return put("size", s); }
 

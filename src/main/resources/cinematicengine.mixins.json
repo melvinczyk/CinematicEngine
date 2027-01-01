@@ -6,7 +6,9 @@
   "client": [
     "HumanoidPoseMixin",
     "HideMobsMixin",
-    "HideToastsMixin"
+    "HideToastsMixin",
+    "PlayOnMixin",
+    "PickFromPlayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
